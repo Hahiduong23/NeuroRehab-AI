@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: light;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+  }
+
+  /* Smooth high-visibility keyboard focus ring for elderly / motor-impaired users */
+  :focus-visible {
+    outline: 3px solid #0284c7;
+    outline-offset: 2px;
+  }
+}
+
+/* Native <dialog> scroll containment & backdrop (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.rehab-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 1rem;
+  background: transparent;
+  max-width: min(94vw, 680px);
+  width: 100%;
+  box-shadow: 0 25px 50px -12px rgb(15 23 42 / 0.35);
+}
+
+dialog.rehab-dialog::backdrop {
+  background: rgb(15 23 42 / 0.65);
+  backdrop-filter: blur(4px);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
