@@ -3,12 +3,17 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-// Register lightweight PWA Service Worker for offline clinical usage on GitHub Pages
+// Register Service Worker with network-first shell updates for GitHub Pages
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Ignore registration failure on unsupported local origins
-    });
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        void reg.update();
+      })
+      .catch(() => {
+        // Ignore registration failure on unsupported local origins
+      });
   });
 }
 
