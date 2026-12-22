@@ -5,7 +5,7 @@
  * - Minimal phase lag at high velocity (preserves crisp movement peaks for SPARC & velocity analysis)
  */
 
-import type { Landmark3D } from '../types/rehab';
+import type { Landmark3D } from '../types/dataset';
 
 class LowPassFilter {
   private y: number | null = null;

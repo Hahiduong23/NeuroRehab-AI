@@ -5,7 +5,7 @@
  */
 
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
-import type { Landmark3D, PoseFrameResult } from '../types/rehab';
+import type { Landmark3D, PoseFrameResult } from '../types/dataset';
 import { PoseOneEuroFilter } from './oneEuroFilter';
 
 export type PoseModelVariant = 'lite' | 'full';
