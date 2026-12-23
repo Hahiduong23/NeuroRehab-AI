@@ -659,6 +659,11 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             framingMessageVi={framingMessageVi}
             mirrorVideo={mirrorVideo}
             isWrongMode={isWrongMode}
+            repProgressText={
+              split === 'train'
+                ? `Đã lưu Tầm ${amplitudeLevel}: ${levelCounts[amplitudeLevel]}/${TRAIN_REPS_PER_LEVEL}`
+                : undefined
+            }
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 px-1">
