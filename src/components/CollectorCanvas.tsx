@@ -276,6 +276,7 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
 
     // Top-right Compact Large Spine & Rep Status HUD (keeps center clear, avoids fullscreen button on bottom-right)
     ctx.save();
+    const trunkWarnThreshold = exerciseId === 'LE-02' ? 32 : 12;
     const rightW = 296;
     const rightH = repProgressText ? 122 : 90;
     const rightX = W - rightW - 14;
@@ -283,14 +284,14 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
     ctx.beginPath();
     ctx.roundRect(rightX, 14, rightW, rightH, 16);
     ctx.fill();
-    ctx.strokeStyle = relTrunkDeg > 10 ? '#fbbf24' : 'rgba(148, 163, 184, 0.5)';
+    ctx.strokeStyle = relTrunkDeg > trunkWarnThreshold ? '#fbbf24' : 'rgba(148, 163, 184, 0.5)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.font = 'bold 24px Arial, sans-serif';
-    ctx.fillStyle = relTrunkDeg > 10 ? '#fbbf24' : '#34d399';
+    ctx.fillStyle = relTrunkDeg > trunkWarnThreshold ? '#fbbf24' : '#34d399';
     ctx.fillText(`Δ Lưng: ${relTrunkDeg.toFixed(1)}°`, rightX + 18, 48);
 
     ctx.font = 'bold 20px Arial, sans-serif';

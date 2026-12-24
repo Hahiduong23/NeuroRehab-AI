@@ -91,8 +91,8 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
     nameEn: 'Seated Elbow Flexion & Extension',
     category: 'upper',
     guideImage: './guides/ue-03.jpg',
-    cameraPlacementVi: 'Đặt laptop góc nghiêng 45° về phía bên tay đang quay để thấy rõ Vai – Khuỷu – Cổ tay.',
-    startPostureVi: 'Ngồi thẳng, khép nhẹ cánh tay trên sát sườn, cẳng tay duỗi thẳng thoải mái xuống dưới.',
+    cameraPlacementVi: 'Xoay ghế nghiêng ngang 60°–90° (hướng mặt bên của tay đang tập về phía camera) để thấy rõ hình chữ V của Vai – Khuỷu – Cổ tay, tránh bị che chồng theo chiều sâu.',
+    startPostureVi: 'Ngồi thẳng, khép nhẹ cánh tay trên sát sườn, cẳng tay duỗi thẳng thoải mái xuống dưới (góc gập ~0°–15°).',
     correctCueVi: 'Giữ bắp tay sát thân, chỉ gập cẳng tay hướng lên vai tới tầm mục tiêu, giữ 1–2 giây rồi duỗi thẳng chậm rãi.',
     wrongGuides: {
       trunk_lean: {
@@ -110,14 +110,14 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
     },
     primaryJointLabelVi: 'Biên độ gập khuỷu',
     typicalRestDeg: 14,
-    startDeltaDeg: 16,
-    returnDeltaDeg: 10,
-    minValidExcursionDeg: 25,
+    startDeltaDeg: 14,
+    returnDeltaDeg: 8,
+    minValidExcursionDeg: 20,
     levels: [
-      { level: 1, labelVi: 'Tầm 1 (Thấp)', targetAngleDeg: 55, hintVi: 'Gập nhẹ cẳng tay khoảng 55° rồi duỗi thẳng lại.' },
-      { level: 2, labelVi: 'Tầm 2 (Vừa)', targetAngleDeg: 85, hintVi: 'Gập cẳng tay vuông góc (~85°–90°), khuỷu giữ sát sườn.' },
-      { level: 3, labelVi: 'Tầm 3 (Khá)', targetAngleDeg: 115, hintVi: 'Gập sâu cẳng tay (~115°), giữ vai yên.' },
-      { level: 4, labelVi: 'Tầm 4 (Cao)', targetAngleDeg: 140, hintVi: 'Gập tối đa bàn tay gần chạm vai (~140°) rồi duỗi thẳng chậm.' },
+      { level: 1, labelVi: 'Tầm 1 (Thấp)', targetAngleDeg: 45, hintVi: 'Gập nhẹ cẳng tay khoảng 45° rồi duỗi thẳng lại.' },
+      { level: 2, labelVi: 'Tầm 2 (Vừa)', targetAngleDeg: 75, hintVi: 'Gập cẳng tay gần vuông góc (~75°–80°), khuỷu giữ sát sườn.' },
+      { level: 3, labelVi: 'Tầm 3 (Khá)', targetAngleDeg: 100, hintVi: 'Gập qua vuông góc (~100°), giữ bắp tay & vai yên.' },
+      { level: 4, labelVi: 'Tầm 4 (Cao)', targetAngleDeg: 125, hintVi: 'Gập sâu hết cỡ bàn tay gần chạm vai (~125°) rồi duỗi thẳng chậm.' },
     ],
   },
 
@@ -167,9 +167,9 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
     nameEn: 'Sit-to-Stand Exercise',
     category: 'lower',
     guideImage: './guides/le-02.jpg',
-    cameraPlacementVi: 'Đặt camera chính diện hoặc nghiêng 30°, cách khoảng 2.2m thấy trọn từ đầu tới hai bàn chân.',
+    cameraPlacementVi: 'Đặt camera góc nghiêng 30°–45° (tránh chính diện 0°), cách khoảng 2.2m thấy trọn từ đầu tới hai bàn chân để đo góc mở khớp gối chuẩn nhất.',
     startPostureVi: 'Ngồi trên ghế chắc chắn không bánh xe đặt sát tường, hai bàn chân đặt rộng bằng vai, khoanh tay trước ngực.',
-    correctCueVi: 'Đứng lên đều lực hai chân tới tầm mục tiêu rồi ngồi xuống nhẹ nhàng có kiểm soát (không đổ người phịch xuống ghế).',
+    correctCueVi: 'Hơi đổ nhẹ thân người về trước lấy trọng tâm tự nhiên (15°–25° là bình thường), đứng lên đều lực hai chân tới tầm mục tiêu rồi ngồi xuống êm ái.',
     wrongGuides: {
       trunk_lean: {
         titleVi: 'Lỗi: Cúi gập sâu / Đung đưa lấy đà',
@@ -187,9 +187,9 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
     safetyWarningVi: 'An toàn: Đặt lưng ghế sát tường chống trượt; không dùng ghế xoay có bánh xe.',
     primaryJointLabelVi: 'Góc duỗi gối đứng',
     typicalRestDeg: 95,
-    startDeltaDeg: 16,
-    returnDeltaDeg: 10,
-    minValidExcursionDeg: 25,
+    startDeltaDeg: 12,
+    returnDeltaDeg: 8,
+    minValidExcursionDeg: 18,
     levels: [
       { level: 1, labelVi: 'Tầm 1 (Nhấc nhẹ)', targetAngleDeg: 125, hintVi: 'Nhấc hông khỏi mặt ghế mở gối ~125° rồi ngồi lại êm.' },
       { level: 2, labelVi: 'Tầm 2 (Nửa đứng)', targetAngleDeg: 145, hintVi: 'Đứng lên khoảng 75% chiều cao (~145°), lực đều 2 chân.' },

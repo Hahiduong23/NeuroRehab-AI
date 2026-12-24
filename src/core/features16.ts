@@ -107,7 +107,7 @@ export function computePrimaryExcursionDeg(
       return calculateAngle3D(world[hip], world[sh], world[el]);
     case 'UE-03': {
       const internal = calculateAngle3D(world[sh], world[el], world[wr]);
-      return Math.max(0, 175 - internal);
+      return Math.max(0, 180 - internal);
     }
     case 'LE-01':
       return calculateAngle3D(world[hip], world[kn], world[an]);
