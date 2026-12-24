@@ -31,14 +31,19 @@ export function distance3D(a: Landmark3D, b: Landmark3D): number {
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
-/** 3D dot-product joint angle in [0..180] degrees at vertex B */
-export function calculateAngle3D(a: Landmark3D, b: Landmark3D, c: Landmark3D): number {
+/** 3D dot-product joint angle in [0..180] degrees at vertex B (optional zScale attenuates monocular Z depth bias) */
+export function calculateAngle3D(
+  a: Landmark3D,
+  b: Landmark3D,
+  c: Landmark3D,
+  zScale = 1.0
+): number {
   const ux = a.x - b.x;
   const uy = a.y - b.y;
-  const uz = a.z - b.z;
+  const uz = (a.z - b.z) * zScale;
   const vx = c.x - b.x;
   const vy = c.y - b.y;
-  const vz = c.z - b.z;
+  const vz = (c.z - b.z) * zScale;
 
   const magU = Math.hypot(ux, uy, uz);
   const magV = Math.hypot(vx, vy, vz);
@@ -106,7 +111,8 @@ export function computePrimaryExcursionDeg(
     case 'UE-02':
       return calculateAngle3D(world[hip], world[sh], world[el]);
     case 'UE-03': {
-      const internal = calculateAngle3D(world[sh], world[el], world[wr]);
+      // Attenuate monocular Z-depth (0.35x) to eliminate MediaPipe's wrist forward-Z bias during elbow curl
+      const internal = calculateAngle3D(world[sh], world[el], world[wr], 0.35);
       return Math.max(0, 180 - internal);
     }
     case 'LE-01':

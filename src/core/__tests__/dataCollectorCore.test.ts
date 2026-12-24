@@ -3,6 +3,7 @@ import { LM } from '../../ai/poseEngine';
 import { NUM_FEATURES, SEQUENCE_LENGTH, type Landmark3D } from '../../types/dataset';
 import {
   buildNeutralCalibration,
+  computePrimaryExcursionDeg,
   extractFrameFeatures16,
   resampleMatrix,
 } from '../features16';
@@ -84,6 +85,20 @@ describe('Auto-Zero Neutral Calibration & 16-Feature Invariance', () => {
     expect(resampled[0]).toHaveLength(NUM_FEATURES);
     expect(resampled[0][0]).toBeCloseTo(0, 4);
     expect(resampled[SEQUENCE_LENGTH - 1][0]).toBeCloseTo(1, 4);
+  });
+
+  it('attenuates monocular Z-depth bias on UE-03 so full front-facing elbow curl reaches >130°', () => {
+    const world = makeStandingOrSeatedPose(10, 0, 'right');
+    // Simulate front-facing full curl where wrist is near collarbone in X-Y but MediaPipe hallucinates -0.32m Z depth
+    const sh = world[LM.RIGHT_SHOULDER];
+    const el = { x: sh.x - 0.02, y: sh.y + 0.30, z: sh.z + 0.05, visibility: 0.98 };
+    const wr = { x: el.x + 0.11, y: el.y - 0.25, z: el.z - 0.32, visibility: 0.98 };
+    world[LM.RIGHT_ELBOW] = el;
+    world[LM.RIGHT_WRIST] = wr;
+
+    const flexDeg = computePrimaryExcursionDeg('UE-03', 'right', world);
+    expect(flexDeg).toBeGreaterThan(130);
+    expect(flexDeg).toBeLessThan(155);
   });
 });
 
