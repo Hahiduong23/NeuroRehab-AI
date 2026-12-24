@@ -191,10 +191,10 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
     returnDeltaDeg: 8,
     minValidExcursionDeg: 18,
     levels: [
-      { level: 1, labelVi: 'Tầm 1 (Nhấc nhẹ)', targetAngleDeg: 125, hintVi: 'Nhấc hông khỏi mặt ghế mở gối ~125° rồi ngồi lại êm.' },
-      { level: 2, labelVi: 'Tầm 2 (Nửa đứng)', targetAngleDeg: 145, hintVi: 'Đứng lên khoảng 75% chiều cao (~145°), lực đều 2 chân.' },
-      { level: 3, labelVi: 'Tầm 3 (Gần thẳng)', targetAngleDeg: 162, hintVi: 'Đứng gần thẳng hoàn toàn (~162°), giữ cân tâm hông.' },
-      { level: 4, labelVi: 'Tầm 4 (Đứng thẳng)', targetAngleDeg: 174, hintVi: 'Đứng thẳng hoàn toàn (~174°) rồi ngồi xuống chậm rãi.' },
+      { level: 1, labelVi: 'Tầm 1 (Nhấc nhẹ)', targetAngleDeg: 118, hintVi: 'Nhấc hông khỏi mặt ghế mở gối ~118° rồi ngồi lại êm.' },
+      { level: 2, labelVi: 'Tầm 2 (Nửa đứng)', targetAngleDeg: 136, hintVi: 'Đứng lên khoảng nửa chiều cao (~136°), lực đều 2 chân.' },
+      { level: 3, labelVi: 'Tầm 3 (Gần thẳng)', targetAngleDeg: 152, hintVi: 'Đứng gần thẳng (~152°, gối còn hơi chùng nhẹ), giữ cân tâm hông.' },
+      { level: 4, labelVi: 'Tầm 4 (Đứng thẳng)', targetAngleDeg: 166, hintVi: 'Đứng thẳng hoàn toàn (~165°–170° trên MediaPipe 3D) rồi ngồi xuống chậm rãi.' },
     ],
   },
 

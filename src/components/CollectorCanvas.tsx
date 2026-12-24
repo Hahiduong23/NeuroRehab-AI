@@ -117,7 +117,11 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
 
     const spec = EXERCISE_SPECS[exerciseId];
     const targetDeg = spec.levels.find((l) => l.level === amplitudeLevel)?.targetAngleDeg ?? 90;
-    const isNearTarget = !isWrongMode && Math.abs(currentAngleDeg - targetDeg) <= 12;
+    const isNearTarget =
+      !isWrongMode &&
+      (exerciseId === 'LE-02' && amplitudeLevel === 4
+        ? currentAngleDeg >= targetDeg - 6
+        : Math.abs(currentAngleDeg - targetDeg) <= (exerciseId === 'LE-02' ? 8 : 12));
 
     const toPx = (nx: number, ny: number) => ({
       x: (mirrorVideo ? 1 - nx : nx) * W,
