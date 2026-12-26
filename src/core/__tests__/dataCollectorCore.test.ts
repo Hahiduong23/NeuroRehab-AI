@@ -100,6 +100,111 @@ describe('Auto-Zero Neutral Calibration & 16-Feature Invariance', () => {
     expect(flexDeg).toBeGreaterThan(130);
     expect(flexDeg).toBeLessThan(155);
   });
+
+  it('aligns trunk lean to patient body-frame so leaning forward at 45° chair yaw produces ~0° lateral lean', () => {
+    const yawDeg = 45;
+    const yawRad = (yawDeg * Math.PI) / 180;
+    const rotY = (pt: Landmark3D): Landmark3D => ({
+      x: pt.x * Math.cos(yawRad) - pt.z * Math.sin(yawRad),
+      y: pt.y,
+      z: pt.x * Math.sin(yawRad) + pt.z * Math.cos(yawRad),
+      visibility: pt.visibility,
+    });
+
+    const restFront = makeStandingOrSeatedPose(10, 0, 'right');
+    const restRotated = restFront.map(rotY);
+    const calRes = buildNeutralCalibration(
+      Array.from({ length: 60 }, () => restRotated),
+      'LE-02',
+      'right'
+    );
+    expect(calRes.ok).toBe(true);
+    if (!calRes.ok) return;
+    expect(((calRes.calibration.bodyYawRad ?? 0) * 180) / Math.PI).toBeCloseTo(45, 0);
+
+    // Lean straight forward 20° in patient body frame (-20° pitch) then rotate into 45° camera view
+    const leanedForwardRotated = makeStandingOrSeatedPose(10, -20, 'right').map(rotY);
+    const ext = extractFrameFeatures16(leanedForwardRotated, 'LE-02', 'right', calRes.calibration);
+    const relLatDeg = ext.features16[6] * 45;
+    const relSagDeg = ext.features16[7] * 45;
+    expect(Math.abs(relLatDeg)).toBeLessThan(1.0);
+    expect(relSagDeg).toBeLessThan(-18);
+    expect(relSagDeg).toBeGreaterThan(-22);
+  });
+
+  it('decouples shoulder hike from lateral torso lean so leaning 15° does not cause fake shrug', () => {
+    const rest = makeStandingOrSeatedPose(10, 0, 'right');
+    const calRes = buildNeutralCalibration(
+      Array.from({ length: 30 }, () => rest),
+      'LE-03',
+      'right'
+    );
+    expect(calRes.ok).toBe(true);
+    if (!calRes.ok) return;
+
+    // Rigidly rotate upper torso 15° laterally around mid-hip (no shoulder shrugging)
+    const tiltRad = (15 * Math.PI) / 180;
+    const tilted = rest.map((p) => ({ ...p }));
+    for (const idx of [LM.LEFT_SHOULDER, LM.RIGHT_SHOULDER]) {
+      const p = rest[idx];
+      tilted[idx] = {
+        x: p.x * Math.cos(tiltRad) - p.y * Math.sin(tiltRad),
+        y: p.x * Math.sin(tiltRad) + p.y * Math.cos(tiltRad),
+        z: p.z,
+        visibility: p.visibility,
+      };
+    }
+    const extTilt = extractFrameFeatures16(tilted, 'LE-03', 'right', calRes.calibration);
+    expect(Math.abs(extTilt.features16[6] * 45)).toBeGreaterThan(13);
+    expect(Math.abs(extTilt.features16[8])).toBeLessThan(0.03);
+
+    // Real shrug: lift active (right) shoulder upward by 0.10m while spine stays straight
+    const shrugged = rest.map((p) => ({ ...p }));
+    shrugged[LM.RIGHT_SHOULDER] = {
+      ...rest[LM.RIGHT_SHOULDER],
+      y: rest[LM.RIGHT_SHOULDER].y - 0.10,
+    };
+    const extShrug = extractFrameFeatures16(shrugged, 'LE-03', 'right', calRes.calibration);
+    expect(extShrug.features16[8]).toBeGreaterThan(0.5);
+  });
+
+  it('uses 3D hip width so 80° sideways profile does not amplify pelvis tilt noise', () => {
+    const yawRad = (80 * Math.PI) / 180;
+    const rotY = (pt: Landmark3D): Landmark3D => ({
+      x: pt.x * Math.cos(yawRad) - pt.z * Math.sin(yawRad),
+      y: pt.y,
+      z: pt.x * Math.sin(yawRad) + pt.z * Math.cos(yawRad),
+      visibility: pt.visibility,
+    });
+    const restSide = makeStandingOrSeatedPose(10, 0, 'right').map(rotY);
+    const calRes = buildNeutralCalibration(
+      Array.from({ length: 30 }, () => restSide),
+      'LE-01',
+      'right'
+    );
+    expect(calRes.ok).toBe(true);
+    if (!calRes.ok) return;
+
+    const noisyHip = restSide.map((p) => ({ ...p }));
+    noisyHip[LM.LEFT_HIP] = { ...restSide[LM.LEFT_HIP], y: restSide[LM.LEFT_HIP].y + 0.01 };
+    const ext = extractFrameFeatures16(noisyHip, 'LE-01', 'right', calRes.calibration);
+    expect(Math.abs(ext.features16[9] * 30)).toBeLessThan(3.0);
+  });
+
+  it('ignores initial 0.5s settling motion and brief spikes during 5-second Auto-Zero capture', () => {
+    // 150 frames (5s @ 30fps): first 12 frames settling at 35°, middle 138 frames steady at 14° with 2 glitch frames
+    const steadyPose = makeStandingOrSeatedPose(14, 0, 'right');
+    const expectedSteadyDeg = computePrimaryExcursionDeg('UE-01', 'right', steadyPose);
+    const frames = Array.from({ length: 150 }, (_, i) => {
+      if (i < 12) return makeStandingOrSeatedPose(35, 0, 'right');
+      if (i === 70 || i === 110) return makeStandingOrSeatedPose(45, 0, 'right');
+      return steadyPose;
+    });
+    const calRes = buildNeutralCalibration(frames, 'UE-01', 'right');
+    expect(calRes.ok).toBe(true);
+    if (!calRes.ok) return;
+    expect(calRes.calibration.restPrimaryAngleDeg).toBeCloseTo(expectedSteadyDeg, 0);
+  });
 });
 
 describe('AutoRepSegmenter (Pure Cycle Boundary Cutting)', () => {

@@ -24,7 +24,12 @@ import {
   EXERCISE_SPECS,
   TRAIN_REPS_PER_LEVEL,
 } from '../core/exercises';
-import { buildNeutralCalibration } from '../core/features16';
+import {
+  buildNeutralCalibration,
+  checkFramingVisibility,
+  computePrimaryExcursionDeg,
+  extractFrameFeatures16,
+} from '../core/features16';
 import {
   AutoRepSegmenter,
   type SegmentedRepCandidate,
@@ -85,8 +90,11 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
   const [uploadedVideoUrl, setUploadedVideoUrl] = useState<string | null>(null);
 
   const [stage, setStage] = useState<CollectorStage>('STOPPED');
+  const [prepCountdownSec, setPrepCountdownSec] = useState<number>(5);
+  const [calRemainingSec, setCalRemainingSec] = useState<number>(5);
   const [calProgressPct, setCalProgressPct] = useState<number>(0);
-  const [countdownSec, setCountdownSec] = useState<number>(3);
+  const [countdownSec, setCountdownSec] = useState<number>(2);
+  const [levelSwitchNotice, setLevelSwitchNotice] = useState<string>('');
   const [engineStatus, setEngineStatus] = useState<string>('Sẵn sàng');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [toastMsg, setToastMsg] = useState<string>('');
@@ -107,6 +115,9 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
   const segmenterRef = useRef<AutoRepSegmenter | null>(null);
   const voiceRef = useRef<VietnameseVoiceCoach>(new VietnameseVoiceCoach());
   const sessionTagRef = useRef<string>(new Date().toISOString().slice(0, 10));
+  const cooldownUntilMsRef = useRef<number>(0);
+  const recalibrateRequestRef = useRef<boolean>(false);
+  const levelNoticeTimerRef = useRef<number | null>(null);
 
   // Mutable live refs read inside rAF loop so switching level/label takes effect immediately
   const liveParamsRef = useRef({
@@ -157,10 +168,19 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
     return counts;
   }, [samples, subjectId, exerciseId]);
 
+  const levelCountsRef = useRef<Record<AmplitudeLevel, number>>(levelCounts);
+  useEffect(() => {
+    levelCountsRef.current = { ...levelCounts };
+  }, [levelCounts]);
+
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
+    }
+    if (levelNoticeTimerRef.current !== null) {
+      window.clearTimeout(levelNoticeTimerRef.current);
+      levelNoticeTimerRef.current = null;
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
@@ -173,10 +193,13 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
       }
     }
     segmenterRef.current?.reset();
+    cooldownUntilMsRef.current = 0;
+    recalibrateRequestRef.current = false;
     voiceRef.current.stop();
     setStage('STOPPED');
     setSegmenterPhase('IDLE');
     setCalProgressPct(0);
+    setLevelSwitchNotice('');
   }, [videoSource]);
 
   // Reset calibration when exercise or side changes
@@ -204,7 +227,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
           typeof crypto !== 'undefined' && 'randomUUID' in crypto
             ? crypto.randomUUID()
             : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-        schemaVersion: '2.0',
+        schemaVersion: '2.1',
         subjectId: p.subjectId.trim().toUpperCase() || 'S01',
         sessionTag: sessionTagRef.current,
         exerciseId: p.exerciseId,
@@ -230,25 +253,46 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
           record.label === 'correct' ? `Tầm ${record.amplitudeLevel}` : 'TEST SAI'
         } • Góc đỉnh ${record.summary.peakAngleDeg}°)!`
       );
-      voiceRef.current.speak('Đã lưu mẫu thành công');
 
-      // Auto-advance to next amplitude level in TRAIN mode once current level reaches 4/4!
+      // Auto-advance to next amplitude level in TRAIN mode once current level reaches 4/4
+      // Add a 2.5s cooldown so rep #5 is never mistakenly saved into the next tier!
       if (p.split === 'train' && p.label === 'correct') {
-        const currentCountAfterSave = (levelCounts[p.amplitudeLevel] ?? 0) + 1;
-        if (currentCountAfterSave >= TRAIN_REPS_PER_LEVEL && p.amplitudeLevel < 4) {
+        const nextCount = (levelCountsRef.current[p.amplitudeLevel] ?? 0) + 1;
+        levelCountsRef.current[p.amplitudeLevel] = nextCount;
+        if (nextCount >= TRAIN_REPS_PER_LEVEL && p.amplitudeLevel < 4) {
           const nextLv = (p.amplitudeLevel + 1) as AmplitudeLevel;
+          const nextTarget =
+            exSpec.levels.find((l) => l.level === nextLv)?.targetAngleDeg ?? 90;
+          segmenterRef.current?.reset();
+          cooldownUntilMsRef.current = performance.now() + 2500;
           onLevelChange(nextLv);
-          voiceRef.current.speak(`Đã đủ tầm ${p.amplitudeLevel}, chuyển sang tầm ${nextLv}`);
+          const msg = `✓ ĐỦ TẦM ${p.amplitudeLevel} → CHUYỂN TẦM ${nextLv} (MỤC TIÊU ~${nextTarget}°)`;
+          setLevelSwitchNotice(msg);
+          if (levelNoticeTimerRef.current !== null) {
+            window.clearTimeout(levelNoticeTimerRef.current);
+          }
+          levelNoticeTimerRef.current = window.setTimeout(() => {
+            setLevelSwitchNotice('');
+          }, 2500);
+          voiceRef.current.speak(
+            `Đủ tầm ${p.amplitudeLevel}, nghỉ 2 giây và chuyển sang tầm ${nextLv}, mục tiêu ${nextTarget} độ`,
+            'urgent'
+          );
+          return;
         }
       }
+      voiceRef.current.speak('Đã lưu mẫu thành công');
     },
-    [levelCounts, onLevelChange, onSampleSaved]
+    [onLevelChange, onSampleSaved]
   );
 
   const startCaptureFlow = async () => {
     setErrorMsg('');
     setToastMsg('');
     setPendingRep(null);
+    setLevelSwitchNotice('');
+    cooldownUntilMsRef.current = 0;
+    recalibrateRequestRef.current = false;
 
     try {
       if (!engineRef.current) {
@@ -280,18 +324,22 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
         await videoEl.play();
       }
 
-      // Phase 1: 2-Second Auto-Zero Neutral Posture Capture
-      setStage('CALIBRATING');
-      setCalProgressPct(0);
-      setEngineStatus(`Đang chụp mốc ngồi/đứng nghỉ 2 giây (${engineRef.current.delegate})...`);
-      voiceRef.current.speak('Hãy ngồi thẳng giữ yên trong 2 giây để máy lấy mốc chuẩn');
+      // Phase 1: 5s Walk-Into-Position Prep -> Phase 2: 5s Auto-Zero Calibration -> Phase 3: 2s Ready -> Recording
+      const PREP_DURATION_MS = videoSource === 'video' ? 1500 : 5000;
+      const CAL_DURATION_MS = videoSource === 'video' ? 2000 : 5000;
+      const READY_DURATION_MS = 2000;
 
-      const calStartMs = performance.now();
-      const calDurationMs = 2000;
-      const calFrames: Landmark3D[][] = [];
-      let localStage: CollectorStage = 'CALIBRATING';
-      let countdownStartMs = 0;
+      let localStage: CollectorStage = 'PREP';
+      let stageStartMs = performance.now();
+      let calFrames: Landmark3D[][] = [];
       let activeNeutral: NeutralCalibration | null = null;
+
+      setStage('PREP');
+      setPrepCountdownSec(Math.ceil(PREP_DURATION_MS / 1000));
+      setCalRemainingSec(Math.ceil(CAL_DURATION_MS / 1000));
+      setCalProgressPct(0);
+      setEngineStatus(`5 giây vào vị trí chuẩn bị (${engineRef.current.delegate})...`);
+      voiceRef.current.speak('Bắt đầu 5 giây đi vào vị trí, hãy ngồi hoặc đứng ngay ngắn');
 
       const loop = () => {
         if (!videoEl || videoEl.paused || videoEl.ended) {
@@ -303,65 +351,137 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
         }
 
         const nowMs = performance.now();
+
+        // Allow in-place recalibration without closing/reopening webcam stream
+        if (recalibrateRequestRef.current) {
+          recalibrateRequestRef.current = false;
+          localStage = 'PREP';
+          stageStartMs = nowMs;
+          calFrames = [];
+          activeNeutral = null;
+          segmenterRef.current?.reset();
+          cooldownUntilMsRef.current = 0;
+          setErrorMsg('');
+          setLevelSwitchNotice('');
+          setStage('PREP');
+          setPrepCountdownSec(Math.ceil(PREP_DURATION_MS / 1000));
+          setCalProgressPct(0);
+          setEngineStatus('5 giây vào vị trí để khóa lại mốc chuẩn...');
+          voiceRef.current.speak('5 giây vào vị trí để khóa lại mốc chuẩn', 'urgent');
+        }
+
         const frame = engineRef.current?.detectFrame(videoEl, nowMs, videoSource);
 
         if (frame) {
           setPoseFrame(frame);
+          const p = liveParamsRef.current;
 
-          if (localStage === 'CALIBRATING') {
+          if (localStage === 'PREP') {
+            const framing = checkFramingVisibility(p.exerciseId, p.side, frame.worldLandmarks);
+            setFramingOk(framing.ok);
+            setFramingMessageVi(framing.messageVi);
+            setCurrentAngleDeg(
+              Number(computePrimaryExcursionDeg(p.exerciseId, p.side, frame.worldLandmarks).toFixed(1))
+            );
+
+            const remSec = Math.max(1, Math.ceil((PREP_DURATION_MS - (nowMs - stageStartMs)) / 1000));
+            setPrepCountdownSec(remSec);
+
+            if (nowMs - stageStartMs >= PREP_DURATION_MS) {
+              localStage = 'CALIBRATING';
+              stageStartMs = nowMs;
+              calFrames = [];
+              setStage('CALIBRATING');
+              setCalProgressPct(0);
+              setCalRemainingSec(Math.ceil(CAL_DURATION_MS / 1000));
+              setEngineStatus(`Đang khóa mốc chuẩn trong 5 giây (${engineRef.current?.delegate})...`);
+              voiceRef.current.speak('Bắt đầu khóa mốc chuẩn trong 5 giây, vui lòng giữ thật yên', 'urgent');
+            }
+          } else if (localStage === 'CALIBRATING') {
+            const framing = checkFramingVisibility(p.exerciseId, p.side, frame.worldLandmarks);
+            setFramingOk(framing.ok);
+            setFramingMessageVi(framing.messageVi);
+            setCurrentAngleDeg(
+              Number(computePrimaryExcursionDeg(p.exerciseId, p.side, frame.worldLandmarks).toFixed(1))
+            );
+
             calFrames.push(frame.worldLandmarks);
-            const pct = Math.min(100, ((nowMs - calStartMs) / calDurationMs) * 100);
+            const elapsed = nowMs - stageStartMs;
+            const pct = Math.min(100, (elapsed / CAL_DURATION_MS) * 100);
             setCalProgressPct(pct);
+            setCalRemainingSec(Math.max(1, Math.ceil((CAL_DURATION_MS - elapsed) / 1000)));
 
-            if (nowMs - calStartMs >= calDurationMs) {
-              const p = liveParamsRef.current;
+            if (elapsed >= CAL_DURATION_MS) {
               const calRes = buildNeutralCalibration(calFrames, p.exerciseId, p.side);
               if (!calRes.ok) {
                 setErrorMsg(calRes.reasonVi);
-                voiceRef.current.speak('Chụp mốc nghỉ chưa đạt, hãy giữ yên và thử lại', 'urgent');
-                stopCamera();
-                return;
+                voiceRef.current.speak('Khóa mốc chuẩn chưa đạt, hãy giữ yên và thử lại', 'urgent');
+                // Restart 5s calibration cleanly without killing camera!
+                localStage = 'PREP';
+                stageStartMs = nowMs;
+                calFrames = [];
+                setStage('PREP');
+                setPrepCountdownSec(Math.ceil(PREP_DURATION_MS / 1000));
+                setCalProgressPct(0);
+              } else {
+                activeNeutral = calRes.calibration;
+                setNeutralCal(activeNeutral);
+                setErrorMsg('');
+                segmenterRef.current = new AutoRepSegmenter(
+                  p.exerciseId,
+                  p.side,
+                  activeNeutral,
+                  p.split === 'test' && p.label === 'wrong'
+                );
+                localStage = 'COUNTDOWN';
+                stageStartMs = nowMs;
+                setStage('COUNTDOWN');
+                setCountdownSec(2);
+                voiceRef.current.speak('Khóa mốc chuẩn thành công, chuẩn bị tập', 'urgent');
               }
-              activeNeutral = calRes.calibration;
-              setNeutralCal(activeNeutral);
-              segmenterRef.current = new AutoRepSegmenter(
-                p.exerciseId,
-                p.side,
-                activeNeutral,
-                p.split === 'test' && p.label === 'wrong'
-              );
-              localStage = 'COUNTDOWN';
-              countdownStartMs = nowMs;
-              setStage('COUNTDOWN');
-              setCountdownSec(3);
-              voiceRef.current.speak('Chụp mốc thành công. Chuẩn bị 3, 2, 1');
             }
           } else if (localStage === 'COUNTDOWN') {
-            const rem = Math.ceil(3 - (nowMs - countdownStartMs) / 1000);
-            setCountdownSec(Math.max(1, rem));
-            if (nowMs - countdownStartMs >= 2600) {
+            const rem = Math.max(1, Math.ceil((READY_DURATION_MS - (nowMs - stageStartMs)) / 1000));
+            setCountdownSec(rem);
+            if (nowMs - stageStartMs >= READY_DURATION_MS) {
               localStage = 'RECORDING';
               setStage('RECORDING');
               setEngineStatus(`Đang thu dữ liệu 33 mốc 3D (${engineRef.current?.delegate})`);
               voiceRef.current.speak('Bắt đầu tập');
             }
           } else if (localStage === 'RECORDING' && segmenterRef.current && activeNeutral) {
-            const out = segmenterRef.current.pushFrame(frame);
-            setSegmenterPhase(out.phase);
-            setCurrentAngleDeg(out.currentAngleDeg);
-            setRelTrunkDeg(out.relTrunkDeg);
-            setFramingOk(out.framingOk);
-            setFramingMessageVi(out.framingMessageVi);
+            if (nowMs < cooldownUntilMsRef.current) {
+              // Keep HUD live during 2.5s level-switch cooldown while blocking stray rep capture
+              segmenterRef.current.reset();
+              const ext = extractFrameFeatures16(
+                frame.worldLandmarks,
+                p.exerciseId,
+                p.side,
+                activeNeutral
+              );
+              setSegmenterPhase('IDLE');
+              setCurrentAngleDeg(Number(ext.primaryAngleDeg.toFixed(1)));
+              setRelTrunkDeg(Number(ext.relTrunkDeg.toFixed(1)));
+              setFramingOk(ext.framingOk);
+              setFramingMessageVi(ext.framingMessageVi);
+            } else {
+              const out = segmenterRef.current.pushFrame(frame);
+              setSegmenterPhase(out.phase);
+              setCurrentAngleDeg(out.currentAngleDeg);
+              setRelTrunkDeg(out.relTrunkDeg);
+              setFramingOk(out.framingOk);
+              setFramingMessageVi(out.framingMessageVi);
 
-            if (out.completedRep) {
-              if (out.completedRep.passedQuality && liveParamsRef.current.autoKeepValid) {
-                void commitSampleToDb(out.completedRep, activeNeutral);
-              } else {
-                setPendingRep(out.completedRep);
-                if (out.completedRep.passedQuality) {
-                  voiceRef.current.speak('Xong 1 lần tập, bấm Giữ hoặc Bỏ');
+              if (out.completedRep) {
+                if (out.completedRep.passedQuality && liveParamsRef.current.autoKeepValid) {
+                  void commitSampleToDb(out.completedRep, activeNeutral);
                 } else {
-                  voiceRef.current.speak('Mẫu vừa rồi chưa đạt chất lượng, hãy làm lại', 'urgent');
+                  setPendingRep(out.completedRep);
+                  if (out.completedRep.passedQuality) {
+                    voiceRef.current.speak('Xong 1 lần tập, bấm Giữ hoặc Bỏ');
+                  } else {
+                    voiceRef.current.speak('Mẫu vừa rồi chưa đạt chất lượng, hãy làm lại', 'urgent');
+                  }
                 }
               }
             }
@@ -568,20 +688,19 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-600 text-white font-bold text-sm hover:bg-sky-700 shadow-sm cursor-pointer"
               >
                 <Camera className="w-4 h-4" aria-hidden="true" />
-                Bật Camera & Chụp Mốc 0 (2 giây)
+                Bật Camera (5s Vào Vị Trí + 5s Khóa Mốc)
               </button>
             ) : (
               <>
                 <button
                   type="button"
                   onClick={() => {
-                    stopCamera();
-                    void startCaptureFlow();
+                    recalibrateRequestRef.current = true;
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  Chụp lại mốc 0
+                  Khóa lại mốc 0 (5s)
                 </button>
                 <button
                   type="button"
@@ -650,6 +769,8 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             side={side}
             amplitudeLevel={amplitudeLevel}
             stage={stage}
+            prepCountdownSec={prepCountdownSec}
+            calRemainingSec={calRemainingSec}
             calibrationProgressPct={calProgressPct}
             countdownSec={countdownSec}
             segmenterPhase={segmenterPhase}
@@ -659,6 +780,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             framingMessageVi={framingMessageVi}
             mirrorVideo={mirrorVideo}
             isWrongMode={isWrongMode}
+            levelSwitchNotice={levelSwitchNotice}
             repProgressText={
               split === 'train'
                 ? `Đã lưu Tầm ${amplitudeLevel}: ${levelCounts[amplitudeLevel]}/${TRAIN_REPS_PER_LEVEL}`
@@ -670,7 +792,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             <span>Trạng thái AI: <strong className="text-slate-700">{engineStatus}</strong></span>
             {neutralCal && (
               <span className="text-emerald-700 font-semibold">
-                Mốc 0 đã khóa: Lưng nghiêng {neutralCal.trunkLateral0Deg}° • Ngả {neutralCal.trunkSagittal0Deg}° • Góc nghỉ {neutralCal.restPrimaryAngleDeg}°
+                Mốc 0 (5s) đã khóa: Xoay ghế {Math.round(((neutralCal.bodyYawRad ?? 0) * 180) / Math.PI)}° • Lưng nghiêng {neutralCal.trunkLateral0Deg}° • Ngả {neutralCal.trunkSagittal0Deg}° • Góc nghỉ {neutralCal.restPrimaryAngleDeg}°
               </span>
             )}
           </div>

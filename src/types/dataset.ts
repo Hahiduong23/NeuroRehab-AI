@@ -37,39 +37,41 @@ export interface PoseFrameResult {
 }
 
 /**
- * 2-Second Neutral Resting Posture Calibration (Auto-Zeroing).
- * Eliminates laptop screen tilt angle, chair recline angle, and camera mounting skew.
+ * 5-Second Neutral Resting Posture Calibration (Auto-Zeroing & Body-Frame Yaw Alignment).
+ * Eliminates laptop screen tilt angle, chair recline angle, camera yaw skew, and baseline offset.
  */
 export interface NeutralCalibration {
-  /** Resting torso lateral angle in coronal plane (degrees) */
+  /** Resting torso lateral angle in patient body-frame coronal plane (degrees) */
   trunkLateral0Deg: number;
-  /** Resting torso sagittal angle in pitch plane (degrees) */
+  /** Resting torso sagittal angle in patient body-frame pitch plane (degrees) */
   trunkSagittal0Deg: number;
-  /** Resting normalized shoulder height difference (other.y - active.y) / torsoLen */
+  /** Resting spine-decoupled shoulder elevation difference / torsoLen */
   shoulderDeltaY0: number;
-  /** Resting coronal pelvis tilt angle (degrees) */
+  /** Resting 3D hip-width pelvis tilt angle (degrees) */
   pelvisTilt0Deg: number;
   /** Patient torso length in meters (midHip -> midShoulder) for scale normalization */
   torsoLengthMeters: number;
   /** Resting primary joint angle at idle posture (degrees) */
   restPrimaryAngleDeg: number;
+  /** Locked horizontal patient facing yaw angle in world XZ plane (radians) for camera-yaw invariance */
+  bodyYawRad?: number;
   capturedAtISO: string;
 }
 
 /**
  * Fixed 16-dimensional normalized feature vector per frame:
  * [0] activeShoulderAngle / 180
- * [1] activeElbowAngle / 180
+ * [1] activeElbowAngle (damped-Z 0.35x) / 180
  * [2] activeHipAngle / 180
  * [3] activeKneeAngle / 180
- * [4] otherElbowAngle / 180
+ * [4] otherElbowAngle (damped-Z 0.35x) / 180
  * [5] otherKneeAngle / 180
- * [6] relative trunk lateral tilt (side-canonicalized, / 45)
- * [7] relative trunk sagittal tilt (/ 45)
- * [8] relative shoulder height hike (/ 0.25)
- * [9] relative pelvis drop (/ 30)
- * [10..12] side-canonicalized mid-joint (elbow or knee) relative to proximal joint / torsoLen
- * [13..15] side-canonicalized distal-joint (wrist or ankle) relative to proximal joint / torsoLen
+ * [6] relative body-frame trunk lateral tilt (side-canonicalized, / 45)
+ * [7] relative body-frame trunk sagittal tilt (/ 45)
+ * [8] relative spine-decoupled shoulder elevation hike (/ 0.32)
+ * [9] relative 3D hip-width pelvis drop (/ 30)
+ * [10..12] body-frame side-canonicalized mid-joint (elbow or knee) relative to proximal joint / torsoLen
+ * [13..15] body-frame side-canonicalized distal-joint (wrist or ankle) relative to proximal joint / torsoLen
  */
 export const FEATURE_NAMES_16 = [
   'active_shoulder_ang',
@@ -108,7 +110,7 @@ export interface RepSummaryMeta {
 export interface RecordedRepSample {
   id?: number;
   sampleUuid: string;
-  schemaVersion: '2.0';
+  schemaVersion: '2.0' | '2.1';
   subjectId: string;
   sessionTag: string;
   exerciseId: ExerciseId;

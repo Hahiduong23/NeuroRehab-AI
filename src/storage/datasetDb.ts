@@ -4,7 +4,11 @@
  */
 
 import Dexie, { type Table } from 'dexie';
-import { extractFrameFeatures16, resampleMatrix } from '../core/features16';
+import {
+  extractFrameFeatures16,
+  resampleMatrix,
+  upgradeLegacyCalibration,
+} from '../core/features16';
 import {
   FEATURE_NAMES_16,
   SEQUENCE_LENGTH,
@@ -47,7 +51,7 @@ export async function clearAllSamples(): Promise<void> {
  */
 export function exportDatasetJson(samples: RecordedRepSample[], filenamePrefix = 'neurorehab_dataset'): void {
   const payload = {
-    schemaVersion: '2.0',
+    schemaVersion: '2.1',
     exportedAtISO: new Date().toISOString(),
     sequenceLength: SEQUENCE_LENGTH,
     featureNames: FEATURE_NAMES_16,
@@ -181,17 +185,39 @@ export async function recomputeAllFeaturesFromRaw(): Promise<number> {
 
   for (const s of all) {
     if (!s.id || !s.rawWorldSequence || s.rawWorldSequence.length === 0) continue;
-    const rawFeatures: number[][] = s.rawWorldSequence.map((frame33) => {
-      const world: Landmark3D[] = frame33.map((p) => ({
+    const worldSeq: Landmark3D[][] = s.rawWorldSequence.map((frame33) =>
+      frame33.map((p) => ({
         x: p[0],
         y: p[1],
         z: p[2],
         visibility: p[3],
-      }));
-      return extractFrameFeatures16(world, s.exerciseId, s.side, s.neutralCalibration).features16;
+      }))
+    );
+    const neutral = upgradeLegacyCalibration(
+      worldSeq,
+      s.exerciseId,
+      s.side,
+      s.neutralCalibration
+    );
+    const extracted = worldSeq.map((world) =>
+      extractFrameFeatures16(world, s.exerciseId, s.side, neutral)
+    );
+    const features32x16 = resampleMatrix(
+      extracted.map((e) => e.features16),
+      SEQUENCE_LENGTH
+    );
+    const maxRelTrunkDeg = Number(
+      Math.max(...extracted.map((e) => e.relTrunkDeg)).toFixed(1)
+    );
+    await datasetDb.samples.update(s.id, {
+      schemaVersion: '2.1',
+      neutralCalibration: neutral,
+      features32x16,
+      summary: {
+        ...s.summary,
+        maxRelTrunkDeg,
+      },
     });
-    const features32x16 = resampleMatrix(rawFeatures, SEQUENCE_LENGTH);
-    await datasetDb.samples.update(s.id, { features32x16 });
     updatedCount++;
   }
   return updatedCount;

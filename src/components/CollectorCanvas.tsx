@@ -19,7 +19,7 @@ import type {
   PoseFrameResult,
 } from '../types/dataset';
 
-export type CollectorStage = 'STOPPED' | 'CALIBRATING' | 'COUNTDOWN' | 'RECORDING';
+export type CollectorStage = 'STOPPED' | 'PREP' | 'CALIBRATING' | 'COUNTDOWN' | 'RECORDING';
 
 interface CollectorCanvasProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -28,6 +28,8 @@ interface CollectorCanvasProps {
   side: ActiveSide;
   amplitudeLevel: AmplitudeLevel;
   stage: CollectorStage;
+  prepCountdownSec: number;
+  calRemainingSec: number;
   calibrationProgressPct: number;
   countdownSec: number;
   segmenterPhase: SegmenterPhase;
@@ -38,6 +40,7 @@ interface CollectorCanvasProps {
   mirrorVideo: boolean;
   isWrongMode: boolean;
   repProgressText?: string;
+  levelSwitchNotice?: string;
 }
 
 export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
@@ -47,6 +50,8 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
   side,
   amplitudeLevel,
   stage,
+  prepCountdownSec,
+  calRemainingSec,
   calibrationProgressPct,
   countdownSec,
   segmenterPhase,
@@ -57,6 +62,7 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
   mirrorVideo,
   isWrongMode,
   repProgressText,
+  levelSwitchNotice,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -111,7 +117,7 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
       ctx.fillStyle = '#94a3b8';
       ctx.font = 'bold 22px Arial, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Bấm "Bật Camera & Chụp Mốc 0 (2 giây)" để bắt đầu thu dữ liệu', W / 2, H / 2);
+      ctx.fillText('Bấm "Bật Camera (5s Vào Vị Trí + 5s Khóa Mốc)" để bắt đầu', W / 2, H / 2);
       return;
     }
 
@@ -322,48 +328,125 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
     }
     ctx.restore();
 
-    // Auto-Zero 2s Calibration Overlay
-    if (stage === 'CALIBRATING') {
+    // Step 1: 5-Second Walk-Into-Position Prep Overlay (keeps center person clearly visible!)
+    if (stage === 'PREP') {
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.76)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
       ctx.fillRect(0, 0, W, H);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 30px Arial, sans-serif';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(110, 175, W - 220, 195, 22);
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
       ctx.textAlign = 'center';
-      ctx.fillText('NGỒI / ĐỨNG THẬT YÊN ĐỂ CHỤP MỐC 0 (2 GIÂY)', W / 2, H / 2 - 28);
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 26px Arial, sans-serif';
+      ctx.fillText('VÀO VỊ TRÍ NGỒI / ĐỨNG NGAY NGẮN', W / 2, 212);
 
       ctx.fillStyle = '#38bdf8';
-      ctx.font = 'bold 20px Arial, sans-serif';
-      ctx.fillText('Giữ thẳng lưng tự nhiên — hệ thống sẽ tự trừ góc nghiêng laptop', W / 2, H / 2 + 10);
+      ctx.font = '900 92px Arial, sans-serif';
+      ctx.fillText(`${prepCountdownSec}`, W / 2, 290);
 
-      const barW = 420;
-      const bx = (W - barW) / 2;
-      const by = H / 2 + 38;
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      ctx.beginPath();
-      ctx.roundRect(bx, by, barW, 22, 11);
-      ctx.fill();
-      ctx.fillStyle = '#10b981';
-      ctx.beginPath();
-      ctx.roundRect(bx, by, (barW * Math.min(100, calibrationProgressPct)) / 100, 22, 11);
-      ctx.fill();
+      ctx.fillStyle = framingOk ? '#34d399' : '#fda4af';
+      ctx.font = 'bold 20px Arial, sans-serif';
+      ctx.fillText(
+        framingOk
+          ? '✓ Đã thấy đủ khớp — Chuẩn bị ngồi/đứng thật yên!'
+          : `⚠ ${framingMessageVi}`,
+        W / 2,
+        350
+      );
       ctx.restore();
     }
 
-    // 3-2-1 Countdown Overlay
+    // Step 2: 5-Second Auto-Zero Neutral Calibration Overlay
+    if (stage === 'CALIBRATING') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.beginPath();
+      ctx.roundRect(70, 175, W - 140, 200, 22);
+      ctx.fill();
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 28px Arial, sans-serif';
+      ctx.fillText(`GIỮ THẬT YÊN ĐỂ KHÓA MỐC CHUẨN (CÒN ${calRemainingSec}s)`, W / 2, 220);
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 19px Arial, sans-serif';
+      ctx.fillText(
+        'Đang khóa mốc 0 cột sống, độ nghiêng laptop & góc xoay ghế (5 giây)',
+        W / 2,
+        258
+      );
+
+      const barW = 500;
+      const bx = (W - barW) / 2;
+      const by = 290;
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.beginPath();
+      ctx.roundRect(bx, by, barW, 26, 13);
+      ctx.fill();
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.roundRect(bx, by, (barW * Math.min(100, calibrationProgressPct)) / 100, 26, 13);
+      ctx.fill();
+
+      ctx.fillStyle = framingOk ? '#6ee7b7' : '#fda4af';
+      ctx.font = 'bold 18px Arial, sans-serif';
+      ctx.fillText(
+        framingOk
+          ? `Ổn định • ${Math.round(calibrationProgressPct)}%`
+          : `⚠ ${framingMessageVi}`,
+        W / 2,
+        345
+      );
+      ctx.restore();
+    }
+
+    // Step 3: Short 2-Second Ready Countdown Overlay
     if (stage === 'COUNTDOWN') {
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.48)';
       ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = '900 140px Arial, sans-serif';
+      ctx.fillStyle = '#34d399';
+      ctx.font = '900 130px Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`${countdownSec}`, W / 2, H / 2 - 14);
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 28px Arial, sans-serif';
-      ctx.fillText('Chuẩn bị thực hiện động tác...', W / 2, H / 2 + 80);
+      ctx.fillText('Mốc chuẩn đã khóa! Chuẩn bị bắt đầu tập...', W / 2, H / 2 + 76);
+      ctx.restore();
+    }
+
+    // Level-Switch 2.5s Cooldown Banner (prevents accidental rep capture into next level)
+    if (stage === 'RECORDING' && levelSwitchNotice) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(234, 179, 8, 0.96)';
+      ctx.beginPath();
+      ctx.roundRect(40, H - 126, W - 80, 62, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 26px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(levelSwitchNotice, W / 2, H - 95);
       ctx.restore();
     }
 
@@ -388,6 +471,8 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
     side,
     amplitudeLevel,
     stage,
+    prepCountdownSec,
+    calRemainingSec,
     calibrationProgressPct,
     countdownSec,
     segmenterPhase,
@@ -398,6 +483,7 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
     mirrorVideo,
     isWrongMode,
     repProgressText,
+    levelSwitchNotice,
   ]);
 
   return (

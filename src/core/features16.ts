@@ -58,35 +58,93 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-/** Signed lateral torso tilt in degrees (coronal X-Y plane, canonicalized by activeSide) */
-function rawTrunkAngles(world: Landmark3D[], side: ActiveSide) {
+/** Monocular Z-depth attenuation factor for elbow angles to suppress MediaPipe forward-wrist bias */
+export const ELBOW_Z_SCALE = 0.35;
+
+/**
+ * Estimates patient horizontal yaw angle (radians) in MediaPipe world XZ plane
+ * from the average right->left shoulder and hip axis.
+ * Facing camera (0°): body-left aligns with +X, body-back aligns with +Z -> yaw = 0.
+ */
+export function estimateBodyYawRad(world: Landmark3D[]): number {
+  const ls = world[LM.LEFT_SHOULDER];
+  const rs = world[LM.RIGHT_SHOULDER];
+  const lh = world[LM.LEFT_HIP];
+  const rh = world[LM.RIGHT_HIP];
+
+  const vx = 0.5 * ((ls.x - rs.x) + (lh.x - rh.x));
+  const vz = 0.5 * ((ls.z - rs.z) + (lh.z - rh.z));
+  if (Math.hypot(vx, vz) < 0.05) return 0;
+  return Math.atan2(vz, vx);
+}
+
+/** Projects a world XZ offset (dx, dz) into patient anatomical (bodyLeft, bodyBack) coordinates */
+function toBodyFrameXZ(dx: number, dz: number, bodyYawRad: number) {
+  const c = Math.cos(bodyYawRad);
+  const s = Math.sin(bodyYawRad);
+  return {
+    bodyLeft: dx * c + dz * s,
+    bodyBack: -dx * s + dz * c,
+  };
+}
+
+/** Body-frame lateral/sagittal torso tilt, spine-decoupled shoulder elevation, and 3D hip-width pelvis tilt */
+function rawTrunkAngles(world: Landmark3D[], side: ActiveSide, bodyYawRad = 0) {
   const midHip = midpoint3D(world[LM.LEFT_HIP], world[LM.RIGHT_HIP]);
   const midSh = midpoint3D(world[LM.LEFT_SHOULDER], world[LM.RIGHT_SHOULDER]);
   const torsoLen = Math.max(0.25, distance3D(midHip, midSh));
 
   const dx = midSh.x - midHip.x;
-  const upY = Math.max(0.05, -(midSh.y - midHip.y)); // MediaPipe +y is downward
+  const dy = midSh.y - midHip.y;
   const dz = midSh.z - midHip.z;
+  const upY = Math.max(0.05, -dy); // MediaPipe +y is downward
+
+  // Rotate torso lean vector into locked patient anatomical frame (camera-yaw invariant!)
+  const { bodyLeft, bodyBack } = toBodyFrameXZ(dx, dz, bodyYawRad);
 
   // Canonicalize lateral sign: positive = leaning AWAY from active side
   const sideSign = side === 'right' ? 1 : -1;
-  const trunkLateralDeg = (Math.atan2(dx * sideSign, upY) * 180) / Math.PI;
-  // Positive = leaning backward (+z away from camera)
-  const trunkSagittalDeg = (Math.atan2(dz, upY) * 180) / Math.PI;
+  const trunkLateralDeg = (Math.atan2(bodyLeft * sideSign, upY) * 180) / Math.PI;
+  // Positive = leaning backward, negative = leaning forward
+  const trunkSagittalDeg = (Math.atan2(bodyBack, upY) * 180) / Math.PI;
 
+  // Spine-decoupled shoulder elevation: project (activeSh - otherSh) onto upward unit spine vector
+  // Pure lateral torso lean keeps shoulders perpendicular to spine -> 0 fake shoulder hike!
   const activeSh = world[side === 'right' ? LM.RIGHT_SHOULDER : LM.LEFT_SHOULDER];
   const otherSh = world[side === 'right' ? LM.LEFT_SHOULDER : LM.RIGHT_SHOULDER];
-  // Positive = active shoulder higher than other shoulder (smaller y in MediaPipe)
-  const shoulderDeltaY = (otherSh.y - activeSh.y) / torsoLen;
+  const spineMag = Math.max(0.25, Math.hypot(dx, dy, dz));
+  const ex = dx / spineMag;
+  const ey = dy / spineMag;
+  const ez = dz / spineMag;
+  const shoulderDeltaY =
+    ((activeSh.x - otherSh.x) * ex +
+      (activeSh.y - otherSh.y) * ey +
+      (activeSh.z - otherSh.z) * ez) /
+    torsoLen;
 
+  // Rotation-invariant 3D horizontal hip width prevents 5x sideways foreshortening amplification
   const lh = world[LM.LEFT_HIP];
   const rh = world[LM.RIGHT_HIP];
-  const hipDx = Math.max(0.05, Math.abs(lh.x - rh.x));
+  const hipSpanXZ = Math.max(0.12, Math.hypot(lh.x - rh.x, lh.z - rh.z));
   const activeHip = side === 'right' ? rh : lh;
   const otherHip = side === 'right' ? lh : rh;
-  const pelvisTiltDeg = (Math.atan2(otherHip.y - activeHip.y, hipDx) * 180) / Math.PI;
+  const pelvisTiltDeg = (Math.atan2(otherHip.y - activeHip.y, hipSpanXZ) * 180) / Math.PI;
 
   return { trunkLateralDeg, trunkSagittalDeg, shoulderDeltaY, pelvisTiltDeg, torsoLen };
+}
+
+function trimmedMean(values: number[], trimFrac = 0.1): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const k = Math.floor(sorted.length * trimFrac);
+  const slice = sorted.slice(k, Math.max(k + 1, sorted.length - k));
+  return slice.reduce((acc, v) => acc + v, 0) / slice.length;
+}
+
+function quantile(sortedValues: number[], q: number): number {
+  if (sortedValues.length === 0) return 0;
+  const idx = Math.min(sortedValues.length - 1, Math.max(0, Math.floor(q * (sortedValues.length - 1))));
+  return sortedValues[idx];
 }
 
 /**
@@ -112,7 +170,7 @@ export function computePrimaryExcursionDeg(
       return calculateAngle3D(world[hip], world[sh], world[el]);
     case 'UE-03': {
       // Attenuate monocular Z-depth (0.35x) to eliminate MediaPipe's wrist forward-Z bias during elbow curl
-      const internal = calculateAngle3D(world[sh], world[el], world[wr], 0.35);
+      const internal = calculateAngle3D(world[sh], world[el], world[wr], ELBOW_Z_SCALE);
       return Math.max(0, 180 - internal);
     }
     case 'LE-01':
@@ -182,8 +240,9 @@ export function checkFramingVisibility(
 }
 
 /**
- * Computes a validated 2-second Neutral Resting Calibration from captured idle frames.
- * Rejects calibration if user was moving significantly or landmarks were occluded.
+ * Computes a validated 5-second Neutral Resting Calibration (Auto-Zero + Body-Frame Yaw Lock).
+ * Drops the initial 10% settling window (~0.5s) on multi-second captures and applies a 10%
+ * trimmed mean so brief micro-tremors or frame glitches never skew the neutral baseline.
  */
 export function buildNeutralCalibration(
   worldFrames: Landmark3D[][],
@@ -194,41 +253,52 @@ export function buildNeutralCalibration(
     return { ok: false, reasonVi: 'Chưa đủ khung hình đứng/ngồi yên. Vui lòng thử hiệu chuẩn lại.' };
   }
 
-  let sumLat = 0;
-  let sumSag = 0;
-  let sumSh = 0;
-  let sumPel = 0;
-  let sumTorso = 0;
-  let sumPrimary = 0;
+  // Skip the first ~0.5s (10%) on real multi-second captures to avoid residual settling motion
+  const skipCount = worldFrames.length >= 40 ? Math.floor(worldFrames.length * 0.1) : 0;
+  const steadyFrames = worldFrames.slice(skipCount);
+
+  // Lock camera-yaw-invariant body orientation using circular trimmed mean of shoulder+hip axis
+  const yawCos: number[] = [];
+  const yawSin: number[] = [];
+  for (const w of steadyFrames) {
+    const yaw = estimateBodyYawRad(w);
+    yawCos.push(Math.cos(yaw));
+    yawSin.push(Math.sin(yaw));
+  }
+  const bodyYawRad = Math.atan2(trimmedMean(yawSin, 0.1), trimmedMean(yawCos, 0.1));
+
+  const latVals: number[] = [];
+  const sagVals: number[] = [];
+  const shVals: number[] = [];
+  const pelVals: number[] = [];
+  const torsoVals: number[] = [];
   const primaryVals: number[] = [];
 
-  for (const w of worldFrames) {
-    const raw = rawTrunkAngles(w, side);
+  for (const w of steadyFrames) {
+    const raw = rawTrunkAngles(w, side, bodyYawRad);
     const prim = computePrimaryExcursionDeg(exerciseId, side, w);
-    sumLat += raw.trunkLateralDeg;
-    sumSag += raw.trunkSagittalDeg;
-    sumSh += raw.shoulderDeltaY;
-    sumPel += raw.pelvisTiltDeg;
-    sumTorso += raw.torsoLen;
-    sumPrimary += prim;
+    latVals.push(raw.trunkLateralDeg);
+    sagVals.push(raw.trunkSagittalDeg);
+    shVals.push(raw.shoulderDeltaY);
+    pelVals.push(raw.pelvisTiltDeg);
+    torsoVals.push(raw.torsoLen);
     primaryVals.push(prim);
   }
 
-  const n = worldFrames.length;
-  const meanPrim = sumPrimary / n;
-  const maxDrift = Math.max(...primaryVals.map((v) => Math.abs(v - meanPrim)));
-  if (maxDrift > 14) {
+  const sortedPrim = [...primaryVals].sort((a, b) => a - b);
+  const driftRange = quantile(sortedPrim, 0.9) - quantile(sortedPrim, 0.1);
+  if (driftRange > 18) {
     return {
       ok: false,
-      reasonVi: 'Bạn đang cử động trong lúc chụp mốc nghỉ 2 giây. Hãy ngồi/đứng thật yên rồi bấm lại.',
+      reasonVi: 'Bạn đang cử động trong lúc khóa mốc chuẩn 5 giây. Hãy ngồi/đứng thật yên rồi thử lại.',
     };
   }
 
-  const meanLat = sumLat / n;
-  if (Math.abs(meanLat) > 18) {
+  const meanLat = trimmedMean(latVals, 0.1);
+  if (Math.abs(meanLat) > 20) {
     return {
       ok: false,
-      reasonVi: `Tư thế nghỉ đang bị nghiêng lệch ${Math.abs(meanLat).toFixed(0)}°. Hãy ngồi thẳng lưng trước khi chụp mốc 0.`,
+      reasonVi: `Tư thế nghỉ đang bị nghiêng sang bên ${Math.abs(meanLat).toFixed(0)}°. Hãy ngồi/đứng thẳng lưng trước khi khóa mốc 0.`,
     };
   }
 
@@ -236,13 +306,49 @@ export function buildNeutralCalibration(
     ok: true,
     calibration: {
       trunkLateral0Deg: Number(meanLat.toFixed(2)),
-      trunkSagittal0Deg: Number((sumSag / n).toFixed(2)),
-      shoulderDeltaY0: Number((sumSh / n).toFixed(4)),
-      pelvisTilt0Deg: Number((sumPel / n).toFixed(2)),
-      torsoLengthMeters: Number((sumTorso / n).toFixed(4)),
-      restPrimaryAngleDeg: Number(meanPrim.toFixed(1)),
+      trunkSagittal0Deg: Number(trimmedMean(sagVals, 0.1).toFixed(2)),
+      shoulderDeltaY0: Number(trimmedMean(shVals, 0.1).toFixed(4)),
+      pelvisTilt0Deg: Number(trimmedMean(pelVals, 0.1).toFixed(2)),
+      torsoLengthMeters: Number(trimmedMean(torsoVals, 0.1).toFixed(4)),
+      restPrimaryAngleDeg: Number(trimmedMean(primaryVals, 0.1).toFixed(1)),
+      bodyYawRad: Number(bodyYawRad.toFixed(4)),
       capturedAtISO: new Date().toISOString(),
     },
+  };
+}
+
+/**
+ * Re-estimates body-frame NeutralCalibration from early pre-roll frames when migrating
+ * legacy v2.0 recordings (which lacked `bodyYawRad` and spine-decoupled shoulder baseline).
+ */
+export function upgradeLegacyCalibration(
+  worldFrames: Landmark3D[][],
+  exerciseId: ExerciseId,
+  side: ActiveSide,
+  existing: NeutralCalibration
+): NeutralCalibration {
+  if (existing.bodyYawRad !== undefined || worldFrames.length === 0) {
+    return existing;
+  }
+  const restSlice = worldFrames.slice(0, Math.min(3, worldFrames.length));
+  const yawCos = restSlice.map((w) => Math.cos(estimateBodyYawRad(w)));
+  const yawSin = restSlice.map((w) => Math.sin(estimateBodyYawRad(w)));
+  const bodyYawRad = Math.atan2(
+    yawSin.reduce((a, b) => a + b, 0) / yawSin.length,
+    yawCos.reduce((a, b) => a + b, 0) / yawCos.length
+  );
+  const raws = restSlice.map((w) => rawTrunkAngles(w, side, bodyYawRad));
+  const meanOf = (arr: number[]) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  return {
+    ...existing,
+    trunkLateral0Deg: Number(meanOf(raws.map((r) => r.trunkLateralDeg)).toFixed(2)),
+    trunkSagittal0Deg: Number(meanOf(raws.map((r) => r.trunkSagittalDeg)).toFixed(2)),
+    shoulderDeltaY0: Number(meanOf(raws.map((r) => r.shoulderDeltaY)).toFixed(4)),
+    pelvisTilt0Deg: Number(meanOf(raws.map((r) => r.pelvisTiltDeg)).toFixed(2)),
+    restPrimaryAngleDeg: Number(
+      meanOf(restSlice.map((w) => computePrimaryExcursionDeg(exerciseId, side, w))).toFixed(1)
+    ),
+    bodyYawRad: Number(bodyYawRad.toFixed(4)),
   };
 }
 
@@ -257,7 +363,7 @@ export interface FrameExtractionResult {
 
 /**
  * Extracts the exact 16 normalized biomechanical features for 1 frame.
- * Side-canonicalized so Left & Right side exercises share identical feature geometry.
+ * Side-canonicalized AND camera-yaw-invariant (aligned to locked patient anatomical frame).
  */
 export function extractFrameFeatures16(
   world: Landmark3D[],
@@ -281,26 +387,30 @@ export function extractFrameFeatures16(
   const oAn = isR ? LM.LEFT_ANKLE : LM.RIGHT_ANKLE;
 
   const activeShoulder = calculateAngle3D(world[aHip], world[aSh], world[aEl]);
-  const activeElbow = calculateAngle3D(world[aSh], world[aEl], world[aWr]);
+  const activeElbow = calculateAngle3D(world[aSh], world[aEl], world[aWr], ELBOW_Z_SCALE);
   const activeHip = calculateAngle3D(world[aSh], world[aHip], world[aKn]);
   const activeKnee = calculateAngle3D(world[aHip], world[aKn], world[aAn]);
-  const otherElbow = calculateAngle3D(world[oSh], world[oEl], world[oWr]);
+  const otherElbow = calculateAngle3D(world[oSh], world[oEl], world[oWr], ELBOW_Z_SCALE);
   const otherKnee = calculateAngle3D(world[oHip], world[oKn], world[oAn]);
 
-  const raw = rawTrunkAngles(world, side);
+  const bodyYawRad = neutral.bodyYawRad ?? 0;
+  const raw = rawTrunkAngles(world, side, bodyYawRad);
   const relLat = raw.trunkLateralDeg - neutral.trunkLateral0Deg;
   const relSag = raw.trunkSagittalDeg - neutral.trunkSagittal0Deg;
   const relHike = raw.shoulderDeltaY - neutral.shoulderDeltaY0;
   const relPelvis = raw.pelvisTiltDeg - neutral.pelvisTilt0Deg;
   const relTrunkDeg = Math.hypot(relLat, relSag);
 
-  // Side-canonicalized limb coordinates relative to proximal anchor (Shoulder for UE, Hip for LE)
+  // Body-frame & side-canonicalized limb coordinates relative to proximal anchor (Shoulder for UE, Hip for LE)
   const isUpper = exerciseId.startsWith('UE');
   const anchor = world[isUpper ? aSh : aHip];
   const midPt = world[isUpper ? aEl : aKn];
   const distalPt = world[isUpper ? aWr : aAn];
   const xSign = isR ? -1 : 1; // Outward lateral direction is always positive
   const scale = Math.max(0.25, neutral.torsoLengthMeters || raw.torsoLen);
+
+  const midBody = toBodyFrameXZ(midPt.x - anchor.x, midPt.z - anchor.z, bodyYawRad);
+  const distalBody = toBodyFrameXZ(distalPt.x - anchor.x, distalPt.z - anchor.z, bodyYawRad);
 
   const features16: number[] = [
     Number((activeShoulder / 180).toFixed(5)),
@@ -311,14 +421,14 @@ export function extractFrameFeatures16(
     Number((otherKnee / 180).toFixed(5)),
     Number(clamp(relLat / 45, -1.5, 1.5).toFixed(5)),
     Number(clamp(relSag / 45, -1.5, 1.5).toFixed(5)),
-    Number(clamp(relHike / 0.25, -1.5, 1.5).toFixed(5)),
+    Number(clamp(relHike / 0.32, -1.5, 1.5).toFixed(5)),
     Number(clamp(relPelvis / 30, -1.5, 1.5).toFixed(5)),
-    Number(clamp(((midPt.x - anchor.x) * xSign) / scale, -2, 2).toFixed(5)),
+    Number(clamp((midBody.bodyLeft * xSign) / scale, -2, 2).toFixed(5)),
     Number(clamp((midPt.y - anchor.y) / scale, -2, 2).toFixed(5)),
-    Number(clamp((midPt.z - anchor.z) / scale, -2, 2).toFixed(5)),
-    Number(clamp(((distalPt.x - anchor.x) * xSign) / scale, -2, 2).toFixed(5)),
+    Number(clamp(midBody.bodyBack / scale, -2, 2).toFixed(5)),
+    Number(clamp((distalBody.bodyLeft * xSign) / scale, -2, 2).toFixed(5)),
     Number(clamp((distalPt.y - anchor.y) / scale, -2, 2).toFixed(5)),
-    Number(clamp((distalPt.z - anchor.z) / scale, -2, 2).toFixed(5)),
+    Number(clamp(distalBody.bodyBack / scale, -2, 2).toFixed(5)),
   ];
 
   const framing = checkFramingVisibility(exerciseId, side, world);

@@ -228,6 +228,14 @@ export const QuotaMatrixView: React.FC<QuotaMatrixViewProps> = ({
           </div>
         </div>
 
+        <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5 text-xs text-sky-950 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong>Lưu ý khi xuất dữ liệu huấn luyện AI:</strong> Hãy luôn bấm nút{' '}
+            <strong className="text-sky-700">Xuất JSON huấn luyện</strong> (lưu đủ chuỗi thời gian{' '}
+            <code>32 × 16</code> cho 3 mô hình Autoencoder). File <strong>CSV</strong> chỉ là bảng thống kê tóm tắt để xem trên Excel.
+          </span>
+        </div>
+
         {/* Summary KPIs */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
           <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
