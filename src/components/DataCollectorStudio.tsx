@@ -22,7 +22,10 @@ import { MediaPipePoseEngine, type PoseModelVariant } from '../ai/poseEngine';
 import {
   EXERCISE_LIST,
   EXERCISE_SPECS,
+  TEST_CORRECT_QUOTA_BY_LEVEL,
+  TEST_WRONG_QUOTA_BY_ERROR,
   TRAIN_REPS_PER_LEVEL,
+  WRONG_ERROR_ORDER,
 } from '../core/exercises';
 import {
   buildNeutralCalibration,
@@ -168,10 +171,51 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
     return counts;
   }, [samples, subjectId, exerciseId]);
 
+  // Count Test Correct samples per amplitude level (1 + 2 + 1 + 1 = 5)
+  const testLevelCounts = useMemo(() => {
+    const counts: Record<AmplitudeLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (const s of samples) {
+      if (
+        s.subjectId === subjectId &&
+        s.exerciseId === exerciseId &&
+        s.split === 'test' &&
+        s.label === 'correct'
+      ) {
+        counts[s.amplitudeLevel] = (counts[s.amplitudeLevel] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [samples, subjectId, exerciseId]);
+
+  // Count Test Wrong samples per error category (2 + 2 + 1 = 5)
+  const testErrorCounts = useMemo(() => {
+    const counts: Record<Exclude<WrongErrorType, 'none'>, number> = {
+      trunk_lean: 0,
+      joint_comp: 0,
+      uncontrolled: 0,
+    };
+    for (const s of samples) {
+      if (
+        s.subjectId === subjectId &&
+        s.exerciseId === exerciseId &&
+        s.split === 'test' &&
+        s.label === 'wrong' &&
+        s.errorType !== 'none'
+      ) {
+        counts[s.errorType] = (counts[s.errorType] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [samples, subjectId, exerciseId]);
+
   const levelCountsRef = useRef<Record<AmplitudeLevel, number>>(levelCounts);
+  const testLevelCountsRef = useRef<Record<AmplitudeLevel, number>>(testLevelCounts);
+  const testErrorCountsRef = useRef<Record<Exclude<WrongErrorType, 'none'>, number>>(testErrorCounts);
   useEffect(() => {
     levelCountsRef.current = { ...levelCounts };
-  }, [levelCounts]);
+    testLevelCountsRef.current = { ...testLevelCounts };
+    testErrorCountsRef.current = { ...testErrorCounts };
+  }, [levelCounts, testLevelCounts, testErrorCounts]);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -254,29 +298,53 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
         } • Góc đỉnh ${record.summary.peakAngleDeg}°)!`
       );
 
-      // Auto-advance to next amplitude level in TRAIN mode once current level reaches 4/4
-      // Add a 2.5s cooldown so rep #5 is never mistakenly saved into the next tier!
-      if (p.split === 'train' && p.label === 'correct') {
-        const nextCount = (levelCountsRef.current[p.amplitudeLevel] ?? 0) + 1;
-        levelCountsRef.current[p.amplitudeLevel] = nextCount;
-        if (nextCount >= TRAIN_REPS_PER_LEVEL && p.amplitudeLevel < 4) {
+      const triggerSwitchCooldown = (bannerMsg: string, voiceMsg: string) => {
+        segmenterRef.current?.reset();
+        cooldownUntilMsRef.current = performance.now() + 2500;
+        setLevelSwitchNotice(bannerMsg);
+        if (levelNoticeTimerRef.current !== null) {
+          window.clearTimeout(levelNoticeTimerRef.current);
+        }
+        levelNoticeTimerRef.current = window.setTimeout(() => {
+          setLevelSwitchNotice('');
+        }, 2500);
+        voiceRef.current.speak(voiceMsg, 'urgent');
+      };
+
+      // Auto-advance across amplitude tiers in TRAIN Đúng (4/4 each) or TEST Đúng (1-2-1-1 = 5)
+      if (p.label === 'correct') {
+        const refMap = p.split === 'train' ? levelCountsRef.current : testLevelCountsRef.current;
+        const nextCount = (refMap[p.amplitudeLevel] ?? 0) + 1;
+        refMap[p.amplitudeLevel] = nextCount;
+        const quota =
+          p.split === 'train'
+            ? TRAIN_REPS_PER_LEVEL
+            : TEST_CORRECT_QUOTA_BY_LEVEL[p.amplitudeLevel];
+
+        if (nextCount >= quota && p.amplitudeLevel < 4) {
           const nextLv = (p.amplitudeLevel + 1) as AmplitudeLevel;
           const nextTarget =
             exSpec.levels.find((l) => l.level === nextLv)?.targetAngleDeg ?? 90;
-          segmenterRef.current?.reset();
-          cooldownUntilMsRef.current = performance.now() + 2500;
           onLevelChange(nextLv);
-          const msg = `✓ ĐỦ TẦM ${p.amplitudeLevel} → CHUYỂN TẦM ${nextLv} (MỤC TIÊU ~${nextTarget}°)`;
-          setLevelSwitchNotice(msg);
-          if (levelNoticeTimerRef.current !== null) {
-            window.clearTimeout(levelNoticeTimerRef.current);
-          }
-          levelNoticeTimerRef.current = window.setTimeout(() => {
-            setLevelSwitchNotice('');
-          }, 2500);
-          voiceRef.current.speak(
-            `Đủ tầm ${p.amplitudeLevel}, nghỉ 2 giây và chuyển sang tầm ${nextLv}, mục tiêu ${nextTarget} độ`,
-            'urgent'
+          triggerSwitchCooldown(
+            `✓ ĐỦ TẦM ${p.amplitudeLevel} → CHUYỂN TẦM ${nextLv} (MỤC TIÊU ~${nextTarget}°)`,
+            `Đủ tầm ${p.amplitudeLevel}, nghỉ 2 giây và chuyển sang tầm ${nextLv}, mục tiêu ${nextTarget} độ`
+          );
+          return;
+        }
+      } else if (p.split === 'test' && p.label === 'wrong') {
+        // Auto-advance across the 3 TEST Sai error categories (trunk_lean:2 -> joint_comp:2 -> uncontrolled:1)
+        const nextCount = (testErrorCountsRef.current[p.errorType] ?? 0) + 1;
+        testErrorCountsRef.current[p.errorType] = nextCount;
+        const quota = TEST_WRONG_QUOTA_BY_ERROR[p.errorType];
+        const currIdx = WRONG_ERROR_ORDER.indexOf(p.errorType);
+        if (nextCount >= quota && currIdx >= 0 && currIdx < WRONG_ERROR_ORDER.length - 1) {
+          const nextErr = WRONG_ERROR_ORDER[currIdx + 1];
+          const nextTitle = exSpec.wrongGuides[nextErr].titleVi;
+          setErrorType(nextErr);
+          triggerSwitchCooldown(
+            `✓ ĐỦ LỖI ${currIdx + 1} → CHUYỂN ${nextTitle.toUpperCase()}`,
+            `Đủ lỗi số ${currIdx + 1}, nghỉ 2 giây và chuyển sang ${nextTitle}`
           );
           return;
         }
@@ -813,7 +881,9 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             repProgressText={
               split === 'train'
                 ? `Đã lưu Tầm ${amplitudeLevel}: ${levelCounts[amplitudeLevel]}/${TRAIN_REPS_PER_LEVEL}`
-                : undefined
+                : label === 'correct'
+                  ? `Test Đúng T${amplitudeLevel}: ${testLevelCounts[amplitudeLevel]}/${TEST_CORRECT_QUOTA_BY_LEVEL[amplitudeLevel]}`
+                  : `Test Sai Lỗi ${WRONG_ERROR_ORDER.indexOf(errorType) + 1}: ${testErrorCounts[errorType]}/${TEST_WRONG_QUOTA_BY_ERROR[errorType]}`
             }
           />
 
@@ -853,6 +923,8 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             amplitudeLevel={amplitudeLevel}
             errorType={errorType}
             levelCounts={levelCounts}
+            testLevelCounts={testLevelCounts}
+            testErrorCounts={testErrorCounts}
             onSelectLevel={onLevelChange}
             onSelectErrorType={setErrorType}
           />

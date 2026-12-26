@@ -7,7 +7,13 @@
 
 import React from 'react';
 import { AlertTriangle, Camera, CheckCircle2, Info, Target } from 'lucide-react';
-import { EXERCISE_SPECS, TRAIN_REPS_PER_LEVEL } from '../core/exercises';
+import {
+  EXERCISE_SPECS,
+  TEST_CORRECT_QUOTA_BY_LEVEL,
+  TEST_WRONG_QUOTA_BY_ERROR,
+  TRAIN_REPS_PER_LEVEL,
+  WRONG_ERROR_ORDER,
+} from '../core/exercises';
 import type {
   AmplitudeLevel,
   DatasetSplit,
@@ -21,8 +27,10 @@ interface PoseGuideCardProps {
   split: DatasetSplit;
   label: SampleLabel;
   amplitudeLevel: AmplitudeLevel;
-  errorType: WrongErrorType;
+  errorType: Exclude<WrongErrorType, 'none'>;
   levelCounts: Record<AmplitudeLevel, number>;
+  testLevelCounts: Record<AmplitudeLevel, number>;
+  testErrorCounts: Record<Exclude<WrongErrorType, 'none'>, number>;
   onSelectLevel: (level: AmplitudeLevel) => void;
   onSelectErrorType: (err: Exclude<WrongErrorType, 'none'>) => void;
 }
@@ -34,12 +42,19 @@ export const PoseGuideCard: React.FC<PoseGuideCardProps> = ({
   amplitudeLevel,
   errorType,
   levelCounts,
+  testLevelCounts,
+  testErrorCounts,
   onSelectLevel,
   onSelectErrorType,
 }) => {
   const spec = EXERCISE_SPECS[exerciseId];
   const activeLevelInfo = spec.levels.find((l) => l.level === amplitudeLevel) ?? spec.levels[0];
   const isWrongMode = split === 'test' && label === 'wrong';
+  const isTestCorrect = split === 'test' && label === 'correct';
+  const activeWrongGuide = spec.wrongGuides[errorType];
+
+  const displayedImage = isWrongMode ? activeWrongGuide.image : spec.guideImage;
+  const activeCountsByLevel = isTestCorrect ? testLevelCounts : levelCounts;
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
@@ -67,47 +82,66 @@ export const PoseGuideCard: React.FC<PoseGuideCardProps> = ({
           }`}
         >
           {isWrongMode
-            ? 'TEST • MẪU SAI'
+            ? 'TEST • MẪU SAI (5 MẪU)'
             : split === 'train'
               ? 'TRAIN • MẪU ĐÚNG'
-              : 'TEST • MẪU ĐÚNG'}
+              : 'TEST • MẪU ĐÚNG (5 MẪU)'}
         </span>
       </div>
 
       {/* Visual Pose Illustration */}
       <div className="p-4 space-y-4">
-        <figure className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+        <figure
+          className={`rounded-xl overflow-hidden border ${
+            isWrongMode ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-slate-50'
+          }`}
+        >
           <img
-            src={isWrongMode ? './guides/error-guide.jpg' : spec.guideImage}
+            src={displayedImage}
             alt={
               isWrongMode
-                ? 'Minh họa đối chiếu tư thế Đúng (bên trái, trục lưng thẳng) và tư thế Sai có bù trừ (bên phải, nghiêng lưng và nhún vai)'
+                ? `Minh họa tư thế SAI bài ${spec.nameVi}: ${activeWrongGuide.titleVi}`
                 : `Minh họa tư thế tập chuẩn bài ${spec.nameVi}`
             }
-            className="w-full max-h-60 object-contain mx-auto bg-[#f8fafc]"
+            className="w-full max-h-64 object-contain mx-auto bg-[#f8fafc]"
           />
-          <figcaption className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100/80 border-t border-slate-200 text-center">
+          <figcaption
+            className={`px-3.5 py-2 text-xs font-semibold border-t text-center ${
+              isWrongMode
+                ? 'bg-rose-100/80 border-rose-200 text-rose-950'
+                : 'bg-slate-100/80 border-slate-200 text-slate-600'
+            }`}
+          >
             {isWrongMode
-              ? 'Đối chiếu mẫu Sai: Bên trái = Dáng ĐÚNG (thẳng lưng)  •  Bên phải = Dáng SAI cần mô phỏng cho tập Test (vẹo lưng / nhún vai / co khuỷu)'
+              ? `${spec.code} • ${activeWrongGuide.titleVi} — Cố tình mô phỏng đúng tư thế lỗi trong ảnh (${TEST_WRONG_QUOTA_BY_ERROR[errorType]} lần)`
               : `${spec.nameVi} (${spec.nameEn}) — Khớp theo dõi chính: ${spec.primaryJointLabelVi}`}
           </figcaption>
         </figure>
 
-        {/* Mode-specific Selector: 4 Target Amplitude Levels (for Correct) OR 3 Error Types (for Test Wrong) */}
+        {/* Mode-specific Selector: 4 Target Amplitude Levels (for Train/Test Correct) OR 3 Error Types (for Test Wrong) */}
         {!isWrongMode ? (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
               <span className="font-bold text-slate-800 flex items-center gap-1.5">
                 <Target className="w-4 h-4 text-sky-600" aria-hidden="true" />
-                Chọn tầm biên độ đang quay (4 tầm khớp 4 Cấp độ):
+                {isTestCorrect
+                  ? 'Phân bổ 5 rep Test Đúng theo 4 tầm (tự nhảy tầm khi đủ):'
+                  : 'Chọn tầm biên độ đang quay (4 tầm khớp 4 Cấp độ):'}
               </span>
-              <span className="text-slate-500 font-medium">Mục tiêu: {TRAIN_REPS_PER_LEVEL} lần/tầm</span>
+              <span className="text-slate-500 font-semibold">
+                {isTestCorrect
+                  ? 'T1: 1 • T2: 2 • T3: 1 • T4: 1'
+                  : `Mục tiêu: ${TRAIN_REPS_PER_LEVEL} lần/tầm`}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {spec.levels.map((lv) => {
-                const count = levelCounts[lv.level] ?? 0;
-                const done = count >= TRAIN_REPS_PER_LEVEL;
+                const count = activeCountsByLevel[lv.level] ?? 0;
+                const quota = isTestCorrect
+                  ? TEST_CORRECT_QUOTA_BY_LEVEL[lv.level]
+                  : TRAIN_REPS_PER_LEVEL;
+                const done = count >= quota;
                 const selected = lv.level === amplitudeLevel;
                 return (
                   <button
@@ -133,7 +167,7 @@ export const PoseGuideCard: React.FC<PoseGuideCardProps> = ({
                               : 'bg-slate-200 text-slate-700'
                         }`}
                       >
-                        {count}/{TRAIN_REPS_PER_LEVEL}
+                        {count}/{quota}
                       </span>
                     </div>
                     <div className="text-sm font-extrabold text-sky-700 mt-1">
@@ -155,26 +189,56 @@ export const PoseGuideCard: React.FC<PoseGuideCardProps> = ({
           </div>
         ) : (
           <div className="space-y-2.5">
-            <span className="block text-xs font-bold text-rose-900">
-              Chọn kiểu lỗi sai để mô phỏng (chỉ dùng cho tập TEST chấm ROC-AUC & định vị khớp):
-            </span>
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span className="font-bold text-rose-900">
+                Phân bổ 5 rep Test Sai theo 3 kiểu lỗi (bấm để xem ảnh minh họa từng lỗi):
+              </span>
+              <span className="text-rose-700 font-semibold">2 + 2 + 1 = 5 rep</span>
+            </div>
             <div className="grid grid-cols-1 gap-2">
-              {(['trunk_lean', 'joint_comp', 'uncontrolled'] as const).map((errKey) => {
+              {WRONG_ERROR_ORDER.map((errKey, idx) => {
                 const info = spec.wrongGuides[errKey];
+                const count = testErrorCounts[errKey] ?? 0;
+                const quota = TEST_WRONG_QUOTA_BY_ERROR[errKey];
+                const done = count >= quota;
                 const selected = errorType === errKey;
                 return (
                   <button
                     key={errKey}
                     type="button"
                     onClick={() => onSelectErrorType(errKey)}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
                       selected
                         ? 'bg-rose-50 border-rose-500 ring-2 ring-rose-200'
-                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                        : done
+                          ? 'bg-emerald-50/70 border-emerald-300 hover:bg-emerald-50'
+                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    <div className="text-xs font-extrabold text-rose-900">{info.titleVi}</div>
-                    <p className="text-xs text-slate-700 mt-0.5 leading-snug">{info.cueVi}</p>
+                    <img
+                      src={info.image}
+                      alt={info.titleVi}
+                      className="w-14 h-14 rounded-lg object-contain bg-white border border-slate-200 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-rose-950 truncate">
+                          {idx + 1}. {info.titleVi}
+                        </span>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                            done
+                              ? 'bg-emerald-600 text-white'
+                              : selected
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {count}/{quota}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 mt-0.5 leading-snug">{info.cueVi}</p>
+                    </div>
                   </button>
                 );
               })}

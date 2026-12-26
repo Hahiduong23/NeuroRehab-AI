@@ -302,8 +302,14 @@ export const QuotaMatrixView: React.FC<QuotaMatrixViewProps> = ({
               <th scope="col" className="py-3 px-2.5 text-center">Train Tầm 2</th>
               <th scope="col" className="py-3 px-2.5 text-center">Train Tầm 3</th>
               <th scope="col" className="py-3 px-2.5 text-center">Train Tầm 4</th>
-              <th scope="col" className="py-3 px-2.5 text-center bg-sky-900">Test Đúng</th>
-              <th scope="col" className="py-3 px-2.5 text-center bg-rose-900 rounded-tr-xl">Test Sai</th>
+              <th scope="col" className="py-2.5 px-2.5 text-center bg-sky-900">
+                <div>Test Đúng</div>
+                <div className="text-[10px] font-medium text-sky-200 mt-0.5">T1:1 • T2:2 • T3:1 • T4:1</div>
+              </th>
+              <th scope="col" className="py-2.5 px-2.5 text-center bg-rose-900 rounded-tr-xl">
+                <div>Test Sai</div>
+                <div className="text-[10px] font-medium text-rose-200 mt-0.5">Thân:2 • Khớp:2 • Nhanh:1</div>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">

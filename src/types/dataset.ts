@@ -154,7 +154,10 @@ export interface ExerciseSpec {
   cameraPlacementVi: string;
   startPostureVi: string;
   correctCueVi: string;
-  wrongGuides: Record<Exclude<WrongErrorType, 'none'>, { titleVi: string; cueVi: string }>;
+  wrongGuides: Record<
+    Exclude<WrongErrorType, 'none'>,
+    { titleVi: string; cueVi: string; image: string }
+  >;
   safetyWarningVi?: string;
   primaryJointLabelVi: string;
   /** Typical resting excursion angle (degrees) */

@@ -21,15 +21,18 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
     wrongGuides: {
       trunk_lean: {
         titleVi: 'Lỗi: Ngả / ưỡn lưng bù trừ',
-        cueVi: 'Cố tình ngả thân người ra sau hoặc nghiêng lưng sang bên khi nâng tay lên.',
+        cueVi: 'Cố tình ngả thân người ra sau hoặc ưỡn lưng khi nâng tay lên.',
+        image: './guides/errors/ue-01-trunk_lean.jpg',
       },
       joint_comp: {
         titleVi: 'Lỗi: Nhún vai / Gập khuỷu đồng vận',
         cueVi: 'Nhún mỏm vai lên sát tai và/hoặc co gập khuỷu tay lại thay vì duỗi thẳng khi nâng.',
+        image: './guides/errors/ue-01-joint_comp.jpg',
       },
       uncontrolled: {
         titleVi: 'Lỗi: Vung quá nhanh / Buông rơi',
         cueVi: 'Giơ tay thật nhanh (< 1 giây), không giữ ở đỉnh và thả tay rơi tự do xuống.',
+        image: './guides/errors/ue-01-uncontrolled.jpg',
       },
     },
     primaryJointLabelVi: 'Góc gập vai',
@@ -60,14 +63,17 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
       trunk_lean: {
         titleVi: 'Lỗi: Nghiêng người sang bên lành',
         cueVi: 'Nghiêng hẳn thân người sang phía đối diện để bẩy cánh tay lên cao hơn.',
+        image: './guides/errors/ue-02-trunk_lean.jpg',
       },
       joint_comp: {
         titleVi: 'Lỗi: Nhún vai sát tai / Co khuỷu',
         cueVi: 'Rút vai lên cao sát tai và co gập khuỷu tay khi dang ngang.',
+        image: './guides/errors/ue-02-joint_comp.jpg',
       },
       uncontrolled: {
         titleVi: 'Lỗi: Vung tay giật cục / Rơi nhanh',
         cueVi: 'Vung mạnh cánh tay lên rất nhanh, giật cục và thả rơi xuống ngay.',
+        image: './guides/errors/ue-02-uncontrolled.jpg',
       },
     },
     primaryJointLabelVi: 'Góc dang vai',
@@ -98,14 +104,17 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
       trunk_lean: {
         titleVi: 'Lỗi: Cúi đầu / gập thân đón tay',
         cueVi: 'Cúi gập đầu và thân trên xuống gần bàn tay thay vì dùng cơ tay gập lên.',
+        image: './guides/errors/ue-03-trunk_lean.jpg',
       },
       joint_comp: {
         titleVi: 'Lỗi: Văng khuỷu ra xa / Đưa vai lên',
         cueVi: 'Đưa khuỷu tay văng mạnh ra phía trước hoặc sang ngang, mượn lực vai để nâng cẳng tay.',
+        image: './guides/errors/ue-03-joint_comp.jpg',
       },
       uncontrolled: {
         titleVi: 'Lỗi: Giật nhanh / Thả rơi cẳng tay',
         cueVi: 'Gập bật thật nhanh lên rồi thả cẳng tay rơi tự do xuống không hãm.',
+        image: './guides/errors/ue-03-uncontrolled.jpg',
       },
     },
     primaryJointLabelVi: 'Biên độ gập khuỷu',
@@ -136,14 +145,17 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
       trunk_lean: {
         titleVi: 'Lỗi: Ngả ngửa lưng ra sau bẩy chân',
         cueVi: 'Ngả mạnh thân người ra sau ghế để lấy đà nâng cẳng chân lên.',
+        image: './guides/errors/le-01-trunk_lean.jpg',
       },
       joint_comp: {
         titleVi: 'Lỗi: Nhấc hẳn đùi / Nghiêng hông',
         cueVi: 'Nhấc hổng đùi lên khỏi mặt ghế hoặc vặn nghiêng hông sang một bên.',
+        image: './guides/errors/le-01-joint_comp.jpg',
       },
       uncontrolled: {
         titleVi: 'Lỗi: Đá hất nhanh / Rơi chân mạnh',
         cueVi: 'Đá chân lên thật nhanh rồi thả rơi tự do chạm sàn.',
+        image: './guides/errors/le-01-uncontrolled.jpg',
       },
     },
     primaryJointLabelVi: 'Góc duỗi gối',
@@ -174,14 +186,17 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
       trunk_lean: {
         titleVi: 'Lỗi: Cúi gập sâu / Đung đưa lấy đà',
         cueVi: 'Gập thân trên chúi sâu quá mức ra trước hoặc đung đưa thân để bật dậy.',
+        image: './guides/errors/le-02-trunk_lean.jpg',
       },
       joint_comp: {
         titleVi: 'Lỗi: Dồn tải lệch sang 1 chân',
         cueVi: 'Đẩy trọng tâm hông lệch hẳn sang một bên chân khi đứng dậy.',
+        image: './guides/errors/le-02-joint_comp.jpg',
       },
       uncontrolled: {
         titleVi: 'Lỗi: Bật vội / Ngồi phịch xuống ghế',
         cueVi: 'Đứng bật vội vàng rồi thả người rơi phịch xuống ghế không kiểm soát.',
+        image: './guides/errors/le-02-uncontrolled.jpg',
       },
     },
     safetyWarningVi: 'An toàn: Đặt lưng ghế sát tường chống trượt; không dùng ghế xoay có bánh xe.',
@@ -213,14 +228,17 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
       trunk_lean: {
         titleVi: 'Lỗi: Nghiêng hẳn thân về phía ghế',
         cueVi: 'Nghiêng mạnh cột sống về phía tay vịn ghế để nhấc chân cao hơn.',
+        image: './guides/errors/le-03-trunk_lean.jpg',
       },
       joint_comp: {
         titleVi: 'Lỗi: Sụp / Xoay khung chậu',
         cueVi: 'Nâng hếch hông bên chân dang hoặc xoay mũi chân hướng ra ngoài quá mức.',
+        image: './guides/errors/le-03-joint_comp.jpg',
       },
       uncontrolled: {
         titleVi: 'Lỗi: Vung chân nhanh / Đập chân xuống',
         cueVi: 'Vung hất chân ra ngang rất nhanh rồi thả rơi đập mạnh xuống sàn.',
+        image: './guides/errors/le-03-uncontrolled.jpg',
       },
     },
     safetyWarningVi: 'An toàn: Luôn vịn chắc tay vào lưng ghế cố định; tập gần tường hoặc có người đứng cạnh hỗ trợ.',
@@ -250,3 +268,24 @@ export const ERROR_TYPE_LABELS: Record<WrongErrorType, string> = {
 /** Recommended quotas per volunteer */
 export const TRAIN_REPS_PER_LEVEL = 4; // 4 reps x 4 levels = 16 reps per exercise -> 96 reps/volunteer
 export const TEST_REPS_PER_CLASS = 5;  // 5 correct + 5 wrong per exercise = 60 test reps total
+
+/** Per-level breakdown for the 5 TEST Đúng reps (covers all 4 amplitude levels: 1 + 2 + 1 + 1 = 5) */
+export const TEST_CORRECT_QUOTA_BY_LEVEL: Record<1 | 2 | 3 | 4, number> = {
+  1: 1,
+  2: 2,
+  3: 1,
+  4: 1,
+};
+
+/** Per-error-type breakdown for the 5 TEST Sai reps (2 trunk + 2 joint + 1 uncontrolled = 5) */
+export const TEST_WRONG_QUOTA_BY_ERROR: Record<Exclude<WrongErrorType, 'none'>, number> = {
+  trunk_lean: 2,
+  joint_comp: 2,
+  uncontrolled: 1,
+};
+
+export const WRONG_ERROR_ORDER: Exclude<WrongErrorType, 'none'>[] = [
+  'trunk_lean',
+  'joint_comp',
+  'uncontrolled',
+];
