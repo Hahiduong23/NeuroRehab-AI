@@ -125,7 +125,7 @@ export const CollectorCanvas: React.FC<CollectorCanvasProps> = ({
     const targetDeg = spec.levels.find((l) => l.level === amplitudeLevel)?.targetAngleDeg ?? 90;
     const isNearTarget =
       !isWrongMode &&
-      (exerciseId === 'LE-02' && amplitudeLevel === 4
+      ((exerciseId === 'LE-02' || exerciseId === 'UE-03') && amplitudeLevel === 4
         ? currentAngleDeg >= targetDeg - 6
         : Math.abs(currentAngleDeg - targetDeg) <= (exerciseId === 'LE-02' ? 8 : 12));
 

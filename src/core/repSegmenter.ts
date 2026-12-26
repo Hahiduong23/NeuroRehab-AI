@@ -96,7 +96,9 @@ export class AutoRepSegmenter {
       frame.worldLandmarks,
       this.exerciseId,
       this.side,
-      this.neutral
+      this.neutral,
+      frame.landmarks,
+      frame.aspectRatio
     );
 
     const bf: BufferedFrame = {

@@ -3,6 +3,7 @@ import { LM } from '../../ai/poseEngine';
 import { NUM_FEATURES, SEQUENCE_LENGTH, type Landmark3D } from '../../types/dataset';
 import {
   buildNeutralCalibration,
+  computeElbowFlexionAxial2D,
   computePrimaryExcursionDeg,
   extractFrameFeatures16,
   resampleMatrix,
@@ -204,6 +205,28 @@ describe('Auto-Zero Neutral Calibration & 16-Feature Invariance', () => {
     expect(calRes.ok).toBe(true);
     if (!calRes.ok) return;
     expect(calRes.calibration.restPrimaryAngleDeg).toBeCloseTo(expectedSteadyDeg, 0);
+  });
+
+  it('measures full anatomical UE-03 elbow curl (140°–150°) via yaw-invariant 2D axial projection on real screenshot geometry', () => {
+    // Exact normalized 16:9 pixel positions from user's real full-curl front-facing screenshot:
+    const lm2D: Landmark3D[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.99 }));
+    lm2D[LM.LEFT_SHOULDER] = { x: 0.48, y: 0.27, z: 0, visibility: 0.99 };
+    lm2D[LM.RIGHT_SHOULDER] = { x: 0.68, y: 0.29, z: 0, visibility: 0.99 };
+    lm2D[LM.LEFT_HIP] = { x: 0.45, y: 0.78, z: 0, visibility: 0.99 };
+    lm2D[LM.RIGHT_HIP] = { x: 0.62, y: 0.80, z: 0, visibility: 0.99 };
+    lm2D[LM.RIGHT_ELBOW] = { x: 0.665, y: 0.68, z: 0, visibility: 0.99 };
+    lm2D[LM.RIGHT_WRIST] = { x: 0.56, y: 0.35, z: 0, visibility: 0.99 };
+
+    const flexFull = computeElbowFlexionAxial2D(lm2D, 'right', 16 / 9, 0.54);
+    expect(flexFull).toBeGreaterThan(142);
+    expect(flexFull).toBeLessThan(152);
+
+    // Check 90° horizontal curl pointing directly toward camera (wrist overlaps elbow in 2D):
+    const lm90 = lm2D.map((p) => ({ ...p }));
+    lm90[LM.RIGHT_WRIST] = { x: 0.65, y: 0.68, z: 0, visibility: 0.99 };
+    const flex90 = computeElbowFlexionAxial2D(lm90, 'right', 16 / 9, 0.54);
+    expect(flex90).toBeGreaterThan(85);
+    expect(flex90).toBeLessThan(95);
   });
 });
 

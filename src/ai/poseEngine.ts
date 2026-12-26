@@ -186,6 +186,10 @@ export class MediaPipePoseEngine {
 
     const filtered2D = this.filter2D.filterLandmarks(raw2D, safeTs);
     const filtered3D = this.filter3D.filterLandmarks(raw3D, safeTs);
+    const aspectRatio =
+      video.videoWidth > 0 && video.videoHeight > 0
+        ? video.videoWidth / video.videoHeight
+        : 16 / 9;
 
     return {
       landmarks: filtered2D,
@@ -193,6 +197,7 @@ export class MediaPipePoseEngine {
       timestampMs: safeTs,
       inferenceMs,
       source,
+      aspectRatio,
     };
   }
 

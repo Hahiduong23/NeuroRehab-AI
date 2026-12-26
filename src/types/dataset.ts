@@ -34,6 +34,8 @@ export interface PoseFrameResult {
   timestampMs: number;
   inferenceMs: number;
   source: 'webcam' | 'video';
+  /** Video frame width / height aspect ratio (e.g. 16/9) for isotropic 2D pixel goniometry */
+  aspectRatio?: number;
 }
 
 /**
@@ -55,6 +57,8 @@ export interface NeutralCalibration {
   restPrimaryAngleDeg: number;
   /** Locked horizontal patient facing yaw angle in world XZ plane (radians) for camera-yaw invariance */
   bodyYawRad?: number;
+  /** Locked 2D forearm-to-torso length ratio at rest for yaw-invariant UE-03 elbow flexion */
+  forearmToTorsoRatio2D?: number;
   capturedAtISO: string;
 }
 

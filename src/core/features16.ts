@@ -148,13 +148,96 @@ function quantile(sortedValues: number[], q: number): number {
 }
 
 /**
+ * Estimates isotropic 2D forearm-to-torso length ratio at idle posture.
+ * Combines directly measured 2D forearm length with anthropometric fallback (0.84 * upperArm)
+ * so slight resting elbow bend never underestimates true forearm length.
+ */
+export function estimateForearmToTorsoRatio2D(
+  lm2D: Landmark3D[],
+  side: ActiveSide,
+  aspectRatio = 16 / 9
+): number {
+  const isR = side === 'right';
+  const sh = lm2D[isR ? LM.RIGHT_SHOULDER : LM.LEFT_SHOULDER];
+  const el = lm2D[isR ? LM.RIGHT_ELBOW : LM.LEFT_ELBOW];
+  const wr = lm2D[isR ? LM.RIGHT_WRIST : LM.LEFT_WRIST];
+  const midShX = ((lm2D[LM.LEFT_SHOULDER].x + lm2D[LM.RIGHT_SHOULDER].x) / 2) * aspectRatio;
+  const midShY = (lm2D[LM.LEFT_SHOULDER].y + lm2D[LM.RIGHT_SHOULDER].y) / 2;
+  const midHipX = ((lm2D[LM.LEFT_HIP].x + lm2D[LM.RIGHT_HIP].x) / 2) * aspectRatio;
+  const midHipY = (lm2D[LM.LEFT_HIP].y + lm2D[LM.RIGHT_HIP].y) / 2;
+  const torsoH = Math.hypot(midShX - midHipX, midShY - midHipY);
+  if (torsoH < 1e-4) return 0.53;
+
+  const upperArm = Math.hypot((el.x - sh.x) * aspectRatio, el.y - sh.y);
+  const forearm = Math.hypot((wr.x - el.x) * aspectRatio, wr.y - el.y);
+  const rawRatio = Math.max(forearm / torsoH, (0.84 * upperArm) / torsoH);
+  return clamp(rawRatio, 0.46, 0.62);
+}
+
+/**
+ * Yaw-invariant 2D Axial-Projection Elbow Flexion ROM (0° straight -> ~145–150° full curl).
+ * Why this replaces raw MediaPipe worldLandmarks for UE-03:
+ *   MediaPipe's 3D GHUM head systematically pushes a tightly curled wrist forward (+Z) and
+ *   downward (+Y) away from the shoulder, capping 3D elbow flexion at ~100–115°.
+ *   In contrast, 2D pixel landmarks sit accurately on Shoulder/Elbow/Wrist, and projecting the
+ *   forearm onto the upper-arm axis normalized by calibrated forearm length gives exact
+ *   cos(theta) across ALL camera yaw angles (0° front to 90° side) with zero 115° ceiling.
+ */
+export function computeElbowFlexionAxial2D(
+  lm2D: Landmark3D[],
+  side: ActiveSide,
+  aspectRatio = 16 / 9,
+  forearmToTorsoRatio = 0.53
+): number {
+  const isR = side === 'right';
+  const sh = lm2D[isR ? LM.RIGHT_SHOULDER : LM.LEFT_SHOULDER];
+  const el = lm2D[isR ? LM.RIGHT_ELBOW : LM.LEFT_ELBOW];
+  const wr = lm2D[isR ? LM.RIGHT_WRIST : LM.LEFT_WRIST];
+
+  const shX = sh.x * aspectRatio;
+  const elX = el.x * aspectRatio;
+  const wrX = wr.x * aspectRatio;
+
+  const ux = elX - shX;
+  const uy = el.y - sh.y;
+  const upperLen = Math.hypot(ux, uy);
+  if (upperLen < 1e-5) return 0;
+  const udx = ux / upperLen;
+  const udy = uy / upperLen;
+
+  const midShX = ((lm2D[LM.LEFT_SHOULDER].x + lm2D[LM.RIGHT_SHOULDER].x) / 2) * aspectRatio;
+  const midShY = (lm2D[LM.LEFT_SHOULDER].y + lm2D[LM.RIGHT_SHOULDER].y) / 2;
+  const midHipX = ((lm2D[LM.LEFT_HIP].x + lm2D[LM.RIGHT_HIP].x) / 2) * aspectRatio;
+  const midHipY = (lm2D[LM.LEFT_HIP].y + lm2D[LM.RIGHT_HIP].y) / 2;
+  const torsoH = Math.hypot(midShX - midHipX, midShY - midHipY);
+
+  const vx = wrX - elX;
+  const vy = wr.y - el.y;
+  const visForearm = Math.hypot(vx, vy);
+  const dot = vx * udx + vy * udy;
+
+  // Mild 5% perspective magnification guard only when forearm curls upward (>90°, dot < 0)
+  const perspGuard = dot < 0 ? 1.05 : 1.0;
+  const refForearm =
+    torsoH > 1e-4
+      ? torsoH * forearmToTorsoRatio * perspGuard
+      : upperLen * 0.85 * perspGuard;
+  const effForearm = Math.max(refForearm, visForearm, 1e-5);
+  const cosTheta = clamp(dot / effForearm, -1, 1);
+  return Math.min(155, (Math.acos(cosTheta) * 180) / Math.PI);
+}
+
+/**
  * Primary joint angle (degrees) used for rep boundary segmentation and ROM measurement.
  * Always increases positively as the patient executes the exercise away from resting posture.
  */
 export function computePrimaryExcursionDeg(
   exerciseId: ExerciseId,
   side: ActiveSide,
-  world: Landmark3D[]
+  world: Landmark3D[],
+  landmarks2D?: Landmark3D[],
+  aspectRatio = 16 / 9,
+  forearmToTorsoRatio = 0.53
 ): number {
   const isR = side === 'right';
   const sh = isR ? LM.RIGHT_SHOULDER : LM.LEFT_SHOULDER;
@@ -169,7 +252,11 @@ export function computePrimaryExcursionDeg(
     case 'UE-02':
       return calculateAngle3D(world[hip], world[sh], world[el]);
     case 'UE-03': {
-      // Attenuate monocular Z-depth (0.35x) to eliminate MediaPipe's wrist forward-Z bias during elbow curl
+      // Use pixel-accurate yaw-invariant 2D axial projection whenever 2D landmarks are available
+      if (landmarks2D && landmarks2D.length >= 33) {
+        return computeElbowFlexionAxial2D(landmarks2D, side, aspectRatio, forearmToTorsoRatio);
+      }
+      // Fallback when only 3D worldLandmarks are available (e.g., offline recomputation)
       const internal = calculateAngle3D(world[sh], world[el], world[wr], ELBOW_Z_SCALE);
       return Math.max(0, 180 - internal);
     }
@@ -247,7 +334,9 @@ export function checkFramingVisibility(
 export function buildNeutralCalibration(
   worldFrames: Landmark3D[][],
   exerciseId: ExerciseId,
-  side: ActiveSide
+  side: ActiveSide,
+  landmarks2DFrames?: Landmark3D[][],
+  aspectRatio = 16 / 9
 ): { ok: true; calibration: NeutralCalibration } | { ok: false; reasonVi: string } {
   if (worldFrames.length < 10) {
     return { ok: false, reasonVi: 'Chưa đủ khung hình đứng/ngồi yên. Vui lòng thử hiệu chuẩn lại.' };
@@ -256,6 +345,17 @@ export function buildNeutralCalibration(
   // Skip the first ~0.5s (10%) on real multi-second captures to avoid residual settling motion
   const skipCount = worldFrames.length >= 40 ? Math.floor(worldFrames.length * 0.1) : 0;
   const steadyFrames = worldFrames.slice(skipCount);
+  const steady2D =
+    landmarks2DFrames && landmarks2DFrames.length === worldFrames.length
+      ? landmarks2DFrames.slice(skipCount)
+      : undefined;
+
+  // Lock calibrated 2D forearm-to-torso ratio when 2D landmarks are available (for UE-03)
+  let forearmToTorsoRatio2D = 0.53;
+  if (steady2D && steady2D.length > 0) {
+    const ratios = steady2D.map((lm2) => estimateForearmToTorsoRatio2D(lm2, side, aspectRatio));
+    forearmToTorsoRatio2D = Number(trimmedMean(ratios, 0.1).toFixed(4));
+  }
 
   // Lock camera-yaw-invariant body orientation using circular trimmed mean of shoulder+hip axis
   const yawCos: number[] = [];
@@ -274,9 +374,18 @@ export function buildNeutralCalibration(
   const torsoVals: number[] = [];
   const primaryVals: number[] = [];
 
-  for (const w of steadyFrames) {
+  for (let i = 0; i < steadyFrames.length; i++) {
+    const w = steadyFrames[i];
+    const lm2 = steady2D?.[i];
     const raw = rawTrunkAngles(w, side, bodyYawRad);
-    const prim = computePrimaryExcursionDeg(exerciseId, side, w);
+    const prim = computePrimaryExcursionDeg(
+      exerciseId,
+      side,
+      w,
+      lm2,
+      aspectRatio,
+      forearmToTorsoRatio2D
+    );
     latVals.push(raw.trunkLateralDeg);
     sagVals.push(raw.trunkSagittalDeg);
     shVals.push(raw.shoulderDeltaY);
@@ -312,6 +421,7 @@ export function buildNeutralCalibration(
       torsoLengthMeters: Number(trimmedMean(torsoVals, 0.1).toFixed(4)),
       restPrimaryAngleDeg: Number(trimmedMean(primaryVals, 0.1).toFixed(1)),
       bodyYawRad: Number(bodyYawRad.toFixed(4)),
+      forearmToTorsoRatio2D,
       capturedAtISO: new Date().toISOString(),
     },
   };
@@ -369,7 +479,9 @@ export function extractFrameFeatures16(
   world: Landmark3D[],
   exerciseId: ExerciseId,
   side: ActiveSide,
-  neutral: NeutralCalibration
+  neutral: NeutralCalibration,
+  landmarks2D?: Landmark3D[],
+  aspectRatio = 16 / 9
 ): FrameExtractionResult {
   const isR = side === 'right';
   const aSh = isR ? LM.RIGHT_SHOULDER : LM.LEFT_SHOULDER;
@@ -386,8 +498,21 @@ export function extractFrameFeatures16(
   const oKn = isR ? LM.LEFT_KNEE : LM.RIGHT_KNEE;
   const oAn = isR ? LM.LEFT_ANKLE : LM.RIGHT_ANKLE;
 
+  const forearmRatio = neutral.forearmToTorsoRatio2D ?? 0.53;
+  const primaryAngleDeg = computePrimaryExcursionDeg(
+    exerciseId,
+    side,
+    world,
+    landmarks2D,
+    aspectRatio,
+    forearmRatio
+  );
+
   const activeShoulder = calculateAngle3D(world[aHip], world[aSh], world[aEl]);
-  const activeElbow = calculateAngle3D(world[aSh], world[aEl], world[aWr], ELBOW_Z_SCALE);
+  const activeElbow =
+    exerciseId === 'UE-03' && landmarks2D && landmarks2D.length >= 33
+      ? Math.max(0, 180 - primaryAngleDeg)
+      : calculateAngle3D(world[aSh], world[aEl], world[aWr], ELBOW_Z_SCALE);
   const activeHip = calculateAngle3D(world[aSh], world[aHip], world[aKn]);
   const activeKnee = calculateAngle3D(world[aHip], world[aKn], world[aAn]);
   const otherElbow = calculateAngle3D(world[oSh], world[oEl], world[oWr], ELBOW_Z_SCALE);
@@ -432,7 +557,6 @@ export function extractFrameFeatures16(
   ];
 
   const framing = checkFramingVisibility(exerciseId, side, world);
-  const primaryAngleDeg = computePrimaryExcursionDeg(exerciseId, side, world);
 
   return {
     features16,

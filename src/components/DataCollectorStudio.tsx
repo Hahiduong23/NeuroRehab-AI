@@ -332,6 +332,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
       let localStage: CollectorStage = 'PREP';
       let stageStartMs = performance.now();
       let calFrames: Landmark3D[][] = [];
+      let calFrames2D: Landmark3D[][] = [];
       let activeNeutral: NeutralCalibration | null = null;
 
       setStage('PREP');
@@ -358,6 +359,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
           localStage = 'PREP';
           stageStartMs = nowMs;
           calFrames = [];
+          calFrames2D = [];
           activeNeutral = null;
           segmenterRef.current?.reset();
           cooldownUntilMsRef.current = 0;
@@ -381,7 +383,15 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             setFramingOk(framing.ok);
             setFramingMessageVi(framing.messageVi);
             setCurrentAngleDeg(
-              Number(computePrimaryExcursionDeg(p.exerciseId, p.side, frame.worldLandmarks).toFixed(1))
+              Number(
+                computePrimaryExcursionDeg(
+                  p.exerciseId,
+                  p.side,
+                  frame.worldLandmarks,
+                  frame.landmarks,
+                  frame.aspectRatio
+                ).toFixed(1)
+              )
             );
 
             const remSec = Math.max(1, Math.ceil((PREP_DURATION_MS - (nowMs - stageStartMs)) / 1000));
@@ -391,6 +401,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
               localStage = 'CALIBRATING';
               stageStartMs = nowMs;
               calFrames = [];
+              calFrames2D = [];
               setStage('CALIBRATING');
               setCalProgressPct(0);
               setCalRemainingSec(Math.ceil(CAL_DURATION_MS / 1000));
@@ -402,17 +413,32 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             setFramingOk(framing.ok);
             setFramingMessageVi(framing.messageVi);
             setCurrentAngleDeg(
-              Number(computePrimaryExcursionDeg(p.exerciseId, p.side, frame.worldLandmarks).toFixed(1))
+              Number(
+                computePrimaryExcursionDeg(
+                  p.exerciseId,
+                  p.side,
+                  frame.worldLandmarks,
+                  frame.landmarks,
+                  frame.aspectRatio
+                ).toFixed(1)
+              )
             );
 
             calFrames.push(frame.worldLandmarks);
+            calFrames2D.push(frame.landmarks);
             const elapsed = nowMs - stageStartMs;
             const pct = Math.min(100, (elapsed / CAL_DURATION_MS) * 100);
             setCalProgressPct(pct);
             setCalRemainingSec(Math.max(1, Math.ceil((CAL_DURATION_MS - elapsed) / 1000)));
 
             if (elapsed >= CAL_DURATION_MS) {
-              const calRes = buildNeutralCalibration(calFrames, p.exerciseId, p.side);
+              const calRes = buildNeutralCalibration(
+                calFrames,
+                p.exerciseId,
+                p.side,
+                calFrames2D,
+                frame.aspectRatio
+              );
               if (!calRes.ok) {
                 setErrorMsg(calRes.reasonVi);
                 voiceRef.current.speak('Khóa mốc chuẩn chưa đạt, hãy giữ yên và thử lại', 'urgent');
@@ -420,6 +446,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                 localStage = 'PREP';
                 stageStartMs = nowMs;
                 calFrames = [];
+                calFrames2D = [];
                 setStage('PREP');
                 setPrepCountdownSec(Math.ceil(PREP_DURATION_MS / 1000));
                 setCalProgressPct(0);
@@ -457,7 +484,9 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                 frame.worldLandmarks,
                 p.exerciseId,
                 p.side,
-                activeNeutral
+                activeNeutral,
+                frame.landmarks,
+                frame.aspectRatio
               );
               setSegmenterPhase('IDLE');
               setCurrentAngleDeg(Number(ext.primaryAngleDeg.toFixed(1)));
