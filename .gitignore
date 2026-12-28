@@ -24,3 +24,4 @@ pnpm-debug.log*
 # ML data & outputs (large, local only)
 ml/data/
 ml/outputs/
+ml/.pydeps/
