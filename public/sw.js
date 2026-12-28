@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v2 — Network-First for App Shell, Cache-First for MediaPipe WASM/Models */
-const CACHE_NAME = 'neurorehab-ai-v2';
+/* NeuroRehab AI Service Worker v3 — Network-First for App Shell & Weights, Cache-First for MediaPipe WASM/Models */
+const CACHE_NAME = 'neurorehab-ai-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -19,8 +19,13 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
 
-  // Always Network-First for HTML navigations so GitHub Pages updates appear immediately!
-  if (request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
+  // Network-First for HTML navigations & our trained Autoencoder weights so updates land immediately with offline fallback
+  if (
+    request.mode === 'navigate' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('/') ||
+    url.pathname.endsWith('rehab_autoencoder.json')
+  ) {
     event.respondWith(
       fetch(request)
         .then((res) => {

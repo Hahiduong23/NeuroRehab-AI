@@ -43,4 +43,15 @@ dialog.rehab-dialog::backdrop {
   .no-print {
     display: none !important;
   }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  section,
+  article {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
 }

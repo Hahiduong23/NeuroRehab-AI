@@ -25,3 +25,5 @@ pnpm-debug.log*
 ml/data/
 ml/outputs/
 ml/.pydeps/
+**/__pycache__/
+*.pyc
