@@ -117,15 +117,12 @@ export const App: React.FC = () => {
     setActiveShiftId((prev) =>
       shiftsToday.some((s) => s.shiftId === prev) ? prev : latestShift.shiftId
     );
-
-    const firstUndone = latestShift.items.find(
-      (it) => !latestShift.completedExerciseIds.includes(it.exerciseId)
+    // Keep currently selected exercise stable; only initialize if not in shift on first load
+    setSelectedRehabExercise((prev) =>
+      latestShift.items.some((i) => i.exerciseId === prev)
+        ? prev
+        : (latestShift.items[0]?.exerciseId ?? 'UE-01')
     );
-    if (firstUndone) {
-      setSelectedRehabExercise((prev) =>
-        latestShift.items.some((i) => i.exerciseId === prev) ? prev : firstUndone.exerciseId
-      );
-    }
   }, []);
 
   const loadSamples = useCallback(async () => {

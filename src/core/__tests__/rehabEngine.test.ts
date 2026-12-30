@@ -191,7 +191,7 @@ describe('Adaptive 4-Level Rehab Progression & Remedial Plan Engine', () => {
     expect(day2.items[1].reason).toBe('supplementary');
   });
 
-  it('creates Ca 1 and Ca 2 shifts on the same real calendar date with updated prescriptions', () => {
+  it('creates Ca 1 and Ca 2 shifts keeping the exact same 5 exercises even after completing one well', () => {
     const profile = createDefaultProfile();
     const states = createDefaultExerciseStates();
 
@@ -204,18 +204,25 @@ describe('Adaptive 4-Level Rehab Progression & Remedial Plan Engine', () => {
     expect(ca1.shiftId).toBe('2026-12-30#ca-1');
     expect(ca1.caNumber).toBe(1);
     expect(ca1.items.length).toBe(MAX_EXERCISES_PER_SESSION);
+    const ca1Ids = ca1.items.map((i) => i.exerciseId);
 
-    const ca1Done = markExerciseCompletedInShift(ca1, 'UE-01');
-    expect(ca1Done.completedExerciseIds).toEqual(['UE-01']);
+    const ca1Done = markExerciseCompletedInShift(ca1, ca1Ids[0]);
+    expect(ca1Done.completedExerciseIds).toEqual([ca1Ids[0]]);
+
+    // Mark UE-01 practiced very well -> Ca 2 must keep the EXACT same 5 exercises (never swap out UE-01)
+    states[ca1Ids[0]].lastPracticedISO = new Date().toISOString();
+    states[ca1Ids[0]].consecutivePassSessions = 1;
 
     const ca2 = createTrainingShift({
       dateKey: '2026-12-30',
       caNumber: 2,
       profile,
       states,
+      fixedExerciseIds: ca1Ids,
     });
     expect(ca2.shiftId).toBe('2026-12-30#ca-2');
     expect(ca2.caNumber).toBe(2);
     expect(ca2.dateKey).toBe('2026-12-30');
+    expect(ca2.items.map((i) => i.exerciseId)).toEqual(ca1Ids);
   });
 });

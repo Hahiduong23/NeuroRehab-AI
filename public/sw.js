@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v9 — Ca tập workflow & 3-level nested session history */
-const CACHE_NAME = 'neurorehab-ai-v9';
+/* NeuroRehab AI Service Worker v10 — Fixed 5-exercise Ca list without unexpected swaps */
+const CACHE_NAME = 'neurorehab-ai-v10';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

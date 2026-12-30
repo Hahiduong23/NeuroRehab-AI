@@ -166,7 +166,7 @@ export async function loadOrCreateTodayShifts(
   return existingToday;
 }
 
-/** Creates a brand-new Ca (Ca 2, Ca 3, ...) within TODAY's real calendar date using latest adaptive states */
+/** Creates a brand-new Ca (Ca 2, Ca 3, ...) keeping the exact same 5 exercises (updating levels & carry-over reps in place) */
 export async function createNextShiftForToday(
   profile: PatientProfile,
   states: Record<ExerciseId, ExerciseProgressState>
@@ -176,12 +176,16 @@ export async function createNextShiftForToday(
     await rehabDb.trainingShifts.where('dateKey').equals(todayKey).toArray()
   ).sort((a, b) => a.caNumber - b.caNumber);
 
-  const nextCa = existingToday.length > 0 ? existingToday[existingToday.length - 1].caNumber + 1 : 1;
+  const prevShift = existingToday[existingToday.length - 1];
+  const nextCa = prevShift ? prevShift.caNumber + 1 : 1;
+  const fixedExerciseIds = prevShift?.items.map((it) => it.exerciseId);
+
   const fresh = createTrainingShift({
     dateKey: todayKey,
     caNumber: nextCa,
     profile,
     states,
+    fixedExerciseIds,
   });
   await rehabDb.trainingShifts.put(fresh);
   return fresh;

@@ -92,6 +92,7 @@ export const WEEKLY_ASSESSMENT_TARGET_DEG: Record<ExerciseId, number> = {
 export const WEEKLY_ASSESSMENT_MIN_TECH_PCT = 75;
 export const BASE_DAILY_REPS = 5;
 export const MAX_EXERCISES_PER_SESSION = 5;
+export const CORE_SHIFT_EXERCISES: ExerciseId[] = ['UE-01', 'UE-02', 'UE-03', 'LE-01', 'LE-02'];
 
 export function createDefaultProfile(): PatientProfile {
   return {
@@ -530,26 +531,104 @@ export function markExerciseCompletedInRoadmap(
   };
 }
 
-/** Creates a structured Ca tập (Training Shift) anchored to a real calendar date */
+/**
+ * Builds an adaptive plan strictly over a FIXED list of 5 exercises (preserving exact order).
+ * Never removes a well-performed exercise or swaps in an unexpected 6th exercise between shifts:
+ * - Good sessions promote Level (1 -> 4) in place
+ * - Poor sessions (<60%) attach +3..+5 carry-over reps in place & tag matching supplementary exercise
+ */
+export function buildFixedShiftPlan(
+  profile: PatientProfile,
+  states: Record<ExerciseId, ExerciseProgressState>,
+  fixedExerciseIds: ExerciseId[] = CORE_SHIFT_EXERCISES
+): DailyPlanItem[] {
+  const supplementaryTargets = new Set<ExerciseId>();
+  for (const id of fixedExerciseIds) {
+    const supp = states[id]?.pendingSupplementaryId;
+    if (supp) supplementaryTargets.add(supp);
+  }
+
+  return fixedExerciseIds.slice(0, MAX_EXERCISES_PER_SESSION).map((exId) => {
+    const st = states[exId];
+    const cfg = REHAB_LEVELS[st.currentLevel];
+    const targetAngleDeg = computeLevelTargetDeg(
+      exId,
+      st.currentLevel,
+      profile.healthyBaselineDeg[exId],
+      st.romEaseDeg
+    );
+
+    if (st.pendingCarryOverReps > 0 || st.romEaseDeg > 0) {
+      return {
+        exerciseId: exId,
+        reason: 'remedial',
+        level: st.currentLevel,
+        baseReps: BASE_DAILY_REPS,
+        carryOverReps: st.pendingCarryOverReps,
+        totalTargetReps: BASE_DAILY_REPS + st.pendingCarryOverReps,
+        targetAngleDeg,
+        minTechScorePct: cfg.minTechScorePct,
+        reasonBadgeVi:
+          st.pendingCarryOverReps > 0
+            ? `Tập bù +${st.pendingCarryOverReps} rep`
+            : 'Hạ nhẹ -5°',
+        reasonDetailVi:
+          st.lastPrescriptionNoteVi ?? 'Luyện lại bài tập chưa đạt từ ca trước.',
+      };
+    }
+
+    if (supplementaryTargets.has(exId)) {
+      return {
+        exerciseId: exId,
+        reason: 'supplementary',
+        level: st.currentLevel,
+        baseReps: BASE_DAILY_REPS,
+        carryOverReps: 0,
+        totalTargetReps: BASE_DAILY_REPS,
+        targetAngleDeg,
+        minTechScorePct: cfg.minTechScorePct,
+        reasonBadgeVi: 'Bài bổ trợ khớp',
+        reasonDetailVi: 'Bổ trợ ổn định khớp cho bài tập bị bù trừ ở ca trước.',
+      };
+    }
+
+    return {
+      exerciseId: exId,
+      reason: 'scheduled',
+      level: st.currentLevel,
+      baseReps: BASE_DAILY_REPS,
+      carryOverReps: 0,
+      totalTargetReps: BASE_DAILY_REPS,
+      targetAngleDeg,
+      minTechScorePct: cfg.minTechScorePct,
+      reasonBadgeVi: `Lịch chuẩn • ${cfg.shortVi}`,
+      reasonDetailVi: `Mục tiêu ${BASE_DAILY_REPS} rep đạt chuẩn AI ≥ ${cfg.minTechScorePct}%.`,
+    };
+  });
+}
+
+/** Creates a structured Ca tập (Training Shift) keeping a stable 5-exercise list */
 export function createTrainingShift(params: {
   dateKey: string;
   caNumber: number;
   profile: PatientProfile;
   states: Record<ExerciseId, ExerciseProgressState>;
+  fixedExerciseIds?: ExerciseId[];
 }): TrainingShiftRecord {
-  const { dateKey, caNumber, profile, states } = params;
-  const preferredCategory: 'upper' | 'lower' = caNumber % 2 === 1 ? 'upper' : 'lower';
-  const focusLabelVi =
-    preferredCategory === 'upper'
-      ? `Ca ${caNumber} • Ưu tiên Chi trên & Cốt lõi`
-      : `Ca ${caNumber} • Ưu tiên Chi dưới & Thăng bằng`;
+  const {
+    dateKey,
+    caNumber,
+    profile,
+    states,
+    fixedExerciseIds = CORE_SHIFT_EXERCISES,
+  } = params;
 
   return {
     shiftId: `${dateKey}#ca-${caNumber}`,
     dateKey,
     caNumber,
-    focusLabelVi,
-    items: buildTodayPlan(profile, states, preferredCategory),
+    focusLabelVi: `Ca ${caNumber} • Lộ trình 5 bài cố định`,
+    items: buildFixedShiftPlan(profile, states, fixedExerciseIds),
     completedExerciseIds: [],
     createdAtISO: new Date().toISOString(),
   };
