@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v7 — Day-grouped session history */
-const CACHE_NAME = 'neurorehab-ai-v7';
+/* NeuroRehab AI Service Worker v8 — Restored left floating icon rail */
+const CACHE_NAME = 'neurorehab-ai-v8';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

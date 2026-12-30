@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   ArrowLeft,
+  ChevronRight,
   Cpu,
   Database,
   Info,
@@ -213,101 +214,212 @@ export const App: React.FC = () => {
   const consentDialogOpen =
     showPrivacyModal || (activeTab === 'research' && !consentAccepted);
 
+  const SECTION_LABEL: Record<MainTabId, string> = {
+    rehab: 'Tập luyện',
+    dashboard: 'Tiến độ',
+    profile: 'Hồ sơ',
+    research: 'Chế độ nghiên cứu · Thu Data',
+  };
+
+  const railPrimaryItems: {
+    id: MainTabId;
+    label: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }[] = [
+    { id: 'rehab', label: 'Tập luyện', icon: <Activity className="w-[18px] h-[18px]" /> },
+    {
+      id: 'dashboard',
+      label: 'Tiến độ',
+      icon: <TrendingUp className="w-[18px] h-[18px]" />,
+      badge: rehabSessions.length || undefined,
+    },
+    { id: 'profile', label: 'Hồ sơ', icon: <UserCheck className="w-[18px] h-[18px]" /> },
+  ];
+
   return (
     <div className="min-h-screen bg-[#090A0D] text-[#EEF1F6] flex flex-col">
       <ConsentNoticeModal open={consentDialogOpen} onAccept={handleAcceptConsent} />
 
-      <div className="flex-1 w-full max-w-[1360px] mx-auto px-3 sm:px-5 py-3 sm:py-4 flex flex-col gap-3">
-        {/* SINGLE STREAMLINED OBSIDIAN TOP BAR (3 Patient Tabs + ⋯ Research + ⓘ Model/Privacy + Profile) */}
-        <header className="flex flex-wrap items-center justify-between gap-3 px-1 no-print">
-          {/* Brand */}
+      <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 py-3 sm:py-4 flex gap-3 sm:gap-4">
+        {/* FAR-LEFT FLOATING VERTICAL PILL ICON RAIL (Desktop) */}
+        <aside
+          aria-label="Thanh điều hướng chính"
+          className="hidden lg:flex flex-col items-center justify-between py-3 w-[56px] shrink-0 no-print"
+        >
+          {/* Brand Logo */}
           <button
             type="button"
             onClick={() => setActiveTab('rehab')}
-            className="flex items-center gap-2.5 cursor-pointer group"
+            title="NeuroRehab AI"
+            className="w-11 h-11 rounded-2xl obs-rail-dock flex items-center justify-center hover:border-[#394256] transition-colors cursor-pointer"
           >
-            <img src="./icon.svg" alt="" className="w-8 h-8 rounded-xl shadow" />
-            <span className="text-sm font-extrabold tracking-tight text-[#F5F7FB] group-hover:text-[#8BB8FF] transition-colors">
-              NeuroRehab AI
-            </span>
+            <img src="./icon.svg" alt="NeuroRehab AI" className="w-7 h-7 rounded-lg" />
           </button>
 
-          {/* Center: 3 Clean Horizontal Tabs + ⋯ Research Menu */}
+          {/* Center Floating Pill Dock */}
           <nav
-            aria-label="Điều hướng chính"
-            className="flex items-center gap-1 p-1 rounded-2xl bg-[#111318] border border-[#222631]"
+            aria-label="Phân hệ ứng dụng"
+            className="obs-rail-dock rounded-full py-3 px-1.5 flex flex-col items-center gap-2.5"
           >
-            {(
-              [
-                ['rehab', 'Tập luyện', Activity],
-                ['dashboard', 'Tiến độ', TrendingUp],
-                ['profile', 'Hồ sơ', UserCheck],
-              ] as const
-            ).map(([id, labelVi, Icon]) => {
-              const active = activeTab === id;
+            {railPrimaryItems.map((item) => {
+              const active = activeTab === item.id;
               return (
                 <button
-                  key={id}
+                  key={item.id}
                   type="button"
+                  title={item.label}
+                  aria-label={item.label}
                   aria-current={active ? 'page' : undefined}
-                  onClick={() => setActiveTab(id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                  onClick={() => setActiveTab(item.id)}
+                  className={`group relative w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer ${
                     active
-                      ? 'obs-nav-active'
-                      : 'text-[#8B93A4] hover:text-[#EEF1F6] hover:bg-white/[0.04] border border-transparent'
+                      ? 'bg-[#1D283E] text-[#8BB8FF] border border-[#3B5998] shadow-[0_0_16px_rgba(124,168,250,0.3)]'
+                      : 'text-[#7C8496] hover:text-[#E2E8F0] hover:bg-white/[0.05] border border-transparent'
                   }`}
                 >
-                  <Icon className="w-4 h-4" aria-hidden="true" />
-                  <span>{labelVi}</span>
+                  {item.icon}
+                  {item.badge !== undefined && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#7CA8FA] text-[#08101E] text-[9px] font-black flex items-center justify-center">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg bg-[#14171F] border border-[#2A303E] text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap shadow-xl z-50">
+                    {item.label}
+                  </span>
                 </button>
               );
             })}
 
-            {/* ⋯ Research Mode Dropdown */}
-            <div ref={moreMenuRef} className="relative">
-              <button
-                type="button"
-                aria-label="Chế độ nghiên cứu & Thu Data"
-                aria-expanded={showMoreMenu}
-                onClick={() => setShowMoreMenu((v) => !v)}
-                className={`inline-flex items-center justify-center w-9 h-8 rounded-xl transition-colors cursor-pointer ${
-                  activeTab === 'research' || showMoreMenu
-                    ? 'bg-[#1D283E] text-[#8BB8FF] border border-[#3B5998]'
-                    : 'text-[#7C8496] hover:text-white hover:bg-white/[0.05] border border-transparent'
-                }`}
-                title="Chế độ nghiên cứu (Thu Data)"
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </button>
+            <span className="w-6 h-px bg-[#242834] my-0.5" aria-hidden="true" />
 
-              {showMoreMenu && (
-                <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-[#14171F] border border-[#2A303E] shadow-2xl p-1.5 z-50">
-                  <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#6E7687]">
-                    Chế độ nghiên cứu
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('research');
-                      setShowMoreMenu(false);
-                    }}
-                    className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-white/[0.05] flex items-center justify-between gap-2 text-xs font-semibold text-[#E5E9F0] cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Database className="w-4 h-4 text-[#8BB8FF]" />
-                      Thu Data huấn luyện (v2.1)
-                    </span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-[#B8C0D0]">
-                      {samples.length}
-                    </span>
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* Research Mode (Thu Data) */}
+            <button
+              type="button"
+              title="Chế độ nghiên cứu · Thu Data (v2.1)"
+              aria-label="Chế độ nghiên cứu · Thu Data"
+              aria-current={activeTab === 'research' ? 'page' : undefined}
+              onClick={() => setActiveTab('research')}
+              className={`group relative w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                activeTab === 'research'
+                  ? 'bg-[#1D283E] text-[#8BB8FF] border border-[#3B5998] shadow-[0_0_16px_rgba(124,168,250,0.3)]'
+                  : 'text-[#687082] hover:text-[#E2E8F0] hover:bg-white/[0.05] border border-transparent'
+              }`}
+            >
+              <Database className="w-[17px] h-[17px]" />
+              <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg bg-[#14171F] border border-[#2A303E] text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap shadow-xl z-50">
+                Thu Data ({samples.length})
+              </span>
+            </button>
           </nav>
 
-          {/* Right: Single ⓘ Model & Privacy Popover + Profile Pill */}
-          <div className="flex items-center gap-2">
+          {/* Bottom Privacy Shield Dock */}
+          <div className="obs-rail-dock rounded-full py-2 px-1.5 flex flex-col items-center">
+            <button
+              type="button"
+              onClick={() => setShowPrivacyModal(true)}
+              title="Bảo mật cục bộ — Không lưu video"
+              aria-label="Xem thông báo bảo mật"
+              className="group relative w-9 h-9 rounded-full flex items-center justify-center text-[#7C8496] hover:text-[#6EE7B7] hover:bg-white/[0.05] cursor-pointer"
+            >
+              <ShieldCheck className="w-[17px] h-[17px]" />
+              <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-12 px-2.5 py-1 rounded-lg bg-[#14171F] border border-[#2A303E] text-[11px] font-bold text-[#6EE7B7] whitespace-nowrap shadow-xl z-50">
+                Bảo mật cục bộ
+              </span>
+            </button>
+          </div>
+        </aside>
+
+        {/* RIGHT WORKSPACE: CLEAN TOP HEADER + OBSIDIAN MAIN FRAME */}
+        <div className="flex-1 min-w-0 flex flex-col gap-3">
+          <header className="flex flex-wrap items-center justify-between gap-3 px-1 no-print">
+            {/* Left: Clean Breadcrumb */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab('rehab')}
+                className="flex items-center gap-2 cursor-pointer lg:hidden"
+              >
+                <img src="./icon.svg" alt="" className="w-7 h-7 rounded-lg" />
+              </button>
+              <div className="flex items-center gap-1.5 text-sm">
+                <span className="text-[#7C8496] font-semibold hidden sm:inline">NeuroRehab AI</span>
+                <ChevronRight className="w-3.5 h-3.5 text-[#4E5566] hidden sm:inline" />
+                <span className="font-bold text-[#F5F7FB]">{SECTION_LABEL[activeTab]}</span>
+              </div>
+            </div>
+
+            {/* Mobile-only Compact Horizontal Tabs (hidden on desktop since left rail handles nav) */}
+            <nav
+              aria-label="Điều hướng di động"
+              className="flex lg:hidden items-center gap-1 p-1 rounded-2xl bg-[#111318] border border-[#222631]"
+            >
+              {(
+                [
+                  ['rehab', 'Tập luyện', Activity],
+                  ['dashboard', 'Tiến độ', TrendingUp],
+                  ['profile', 'Hồ sơ', UserCheck],
+                ] as const
+              ).map(([id, labelVi, Icon]) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setActiveTab(id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      active
+                        ? 'obs-nav-active'
+                        : 'text-[#8B93A4] hover:text-[#EEF1F6] border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{labelVi}</span>
+                  </button>
+                );
+              })}
+
+              <div ref={moreMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-label="Chế độ nghiên cứu & Thu Data"
+                  aria-expanded={showMoreMenu}
+                  onClick={() => setShowMoreMenu((v) => !v)}
+                  className={`inline-flex items-center justify-center w-8 h-7 rounded-xl cursor-pointer ${
+                    activeTab === 'research' || showMoreMenu
+                      ? 'bg-[#1D283E] text-[#8BB8FF] border border-[#3B5998]'
+                      : 'text-[#7C8496] hover:text-white border border-transparent'
+                  }`}
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+
+                {showMoreMenu && (
+                  <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-[#14171F] border border-[#2A303E] shadow-2xl p-1.5 z-50">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('research');
+                        setShowMoreMenu(false);
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/[0.05] flex items-center justify-between gap-2 text-xs font-semibold text-[#E5E9F0] cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Database className="w-4 h-4 text-[#8BB8FF]" />
+                        Thu Data (v2.1)
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10">
+                        {samples.length}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </nav>
+
+            {/* Right: Single ⓘ Model Info Popover + Profile Pill */}
+            <div className="flex items-center gap-2">
             <div ref={infoPopoverRef} className="relative">
               <button
                 type="button"
@@ -493,6 +605,7 @@ export const App: React.FC = () => {
             </div>
           )}
         </main>
+        </div>
       </div>
     </div>
   );
