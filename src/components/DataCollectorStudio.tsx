@@ -604,11 +604,11 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
       <video ref={videoRef} playsInline muted className="hidden" />
 
       {/* Top Volunteer & Exercise Control Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+      <div className="obs-card rounded-2xl p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
           {/* Subject ID */}
           <div className="md:col-span-2">
-            <label htmlFor="subject-id-input" className="block text-xs font-bold uppercase text-slate-500 mb-1">
+            <label htmlFor="subject-id-input" className="block text-[11px] font-bold uppercase text-[#8B93A4] mb-1">
               Mã người quay
             </label>
             <input
@@ -617,20 +617,20 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
               value={subjectId}
               onChange={(e) => onSubjectIdChange(e.target.value.toUpperCase())}
               placeholder="VD: S01"
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-extrabold text-slate-900 uppercase"
+              className="w-full obs-input rounded-xl px-3 py-2 text-xs sm:text-sm font-mono font-bold uppercase"
             />
           </div>
 
           {/* Exercise Picker */}
           <div className="md:col-span-4">
-            <label htmlFor="collector-exercise" className="block text-xs font-bold uppercase text-slate-500 mb-1">
+            <label htmlFor="collector-exercise" className="block text-[11px] font-bold uppercase text-[#8B93A4] mb-1">
               Động tác đang thu (6 bài)
             </label>
             <select
               id="collector-exercise"
               value={exerciseId}
               onChange={(e) => onExerciseIdChange(e.target.value as ExerciseId)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-900"
+              className="w-full obs-input rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
             >
               <optgroup label="Nhóm Chi Trên (Ngồi ghế)">
                 {EXERCISE_LIST.filter((x) => x.category === 'upper').map((x) => (
@@ -651,14 +651,14 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
 
           {/* Active Side */}
           <div className="md:col-span-2">
-            <label htmlFor="active-side-select" className="block text-xs font-bold uppercase text-slate-500 mb-1">
+            <label htmlFor="active-side-select" className="block text-[11px] font-bold uppercase text-[#8B93A4] mb-1">
               Tay / Chân tập
             </label>
             <select
               id="active-side-select"
               value={side}
               onChange={(e) => setSide(e.target.value as ActiveSide)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-900"
+              className="w-full obs-input rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
             >
               <option value="right">Bên Phải</option>
               <option value="left">Bên Trái</option>
@@ -667,17 +667,17 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
 
           {/* Recording Mode: TRAIN ĐÚNG | TEST ĐÚNG | TEST SAI */}
           <div className="md:col-span-4">
-            <span className="block text-xs font-bold uppercase text-slate-500 mb-1">
+            <span className="block text-[11px] font-bold uppercase text-[#8B93A4] mb-1">
               Chế độ thu nhãn dữ liệu
             </span>
-            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+            <div className="grid grid-cols-3 gap-1 bg-[#0D0F13] border border-[#222631] p-1 rounded-xl">
               <button
                 type="button"
                 onClick={() => onSplitLabelChange('train', 'correct')}
                 className={`py-2 px-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                   split === 'train'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#122B20] text-[#6EE7B7] border border-[#22523D]'
+                    : 'text-[#8B93A4] hover:text-white border border-transparent'
                 }`}
               >
                 Train ĐÚNG
@@ -687,8 +687,8 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                 onClick={() => onSplitLabelChange('test', 'correct')}
                 className={`py-2 px-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                   split === 'test' && label === 'correct'
-                    ? 'bg-sky-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#172033] text-[#8BB8FF] border border-[#2C4678]'
+                    : 'text-[#8B93A4] hover:text-white border border-transparent'
                 }`}
               >
                 Test ĐÚNG
@@ -698,8 +698,8 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                 onClick={() => onSplitLabelChange('test', 'wrong')}
                 className={`py-2 px-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                   isWrongMode
-                    ? 'bg-rose-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#31151E] text-[#FDA4AF] border border-[#6E273B]'
+                    : 'text-[#8B93A4] hover:text-white border border-transparent'
                 }`}
               >
                 Test SAI
@@ -709,10 +709,10 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
         </div>
 
         {/* Camera Controls & Options */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#1F232D]">
+          <div className="flex flex-wrap items-center gap-4 text-xs text-[#A8B0C0]">
             <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="src-mode" className="font-semibold">Nguồn:</label>
+              <label htmlFor="src-mode" className="font-semibold text-[#7E8799]">Nguồn:</label>
               <select
                 id="src-mode"
                 value={videoSource}
@@ -720,7 +720,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                   stopCamera();
                   setVideoSource(e.target.value as 'webcam' | 'video');
                 }}
-                className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold bg-white"
+                className="obs-input rounded-lg px-2 py-1 text-xs font-semibold"
               >
                 <option value="webcam">Webcam trực tiếp</option>
                 <option value="video">Video quay sẵn (.mp4)</option>
@@ -728,27 +728,27 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             </div>
 
             <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="mp-variant" className="font-semibold">MediaPipe:</label>
+              <label htmlFor="mp-variant" className="font-semibold text-[#7E8799]">Pose:</label>
               <select
                 id="mp-variant"
                 value={modelVariant}
                 onChange={(e) => setModelVariant(e.target.value as PoseModelVariant)}
-                className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold bg-white"
+                className="obs-input rounded-lg px-2 py-1 text-xs font-semibold"
               >
-                <option value="full">Bản Full (Chuẩn nhất)</option>
-                <option value="lite">Bản Lite (Nhẹ/Nhanh)</option>
+                <option value="full">Full (Chuẩn)</option>
+                <option value="lite">Lite (Nhanh)</option>
               </select>
             </div>
 
-            <label htmlFor="chk-autokeep" className="inline-flex items-center gap-1.5 font-semibold cursor-pointer text-emerald-800">
+            <label htmlFor="chk-autokeep" className="inline-flex items-center gap-1.5 font-semibold cursor-pointer text-[#6EE7B7]">
               <input
                 id="chk-autokeep"
                 type="checkbox"
                 checked={autoKeepValid}
                 onChange={(e) => setAutoKeepValid(e.target.checked)}
-                className="accent-emerald-600 w-4 h-4"
+                className="accent-[#34D399] w-4 h-4"
               />
-              Tự lưu rep đạt chuẩn (rảnh tay quay liên tục)
+              Tự lưu rep đạt chuẩn
             </label>
 
             <label htmlFor="chk-mirror-cam" className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -757,6 +757,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                 type="checkbox"
                 checked={mirrorVideo}
                 onChange={(e) => setMirrorVideo(e.target.checked)}
+                className="accent-[#7CA8FA]"
               />
               Lật gương
             </label>
@@ -770,8 +771,8 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
               aria-label={voiceEnabled ? 'Tắt giọng nói hướng dẫn' : 'Bật giọng nói hướng dẫn'}
               className={`p-2.5 rounded-xl border cursor-pointer ${
                 voiceEnabled
-                  ? 'bg-sky-50 border-sky-300 text-sky-700'
-                  : 'bg-slate-50 border-slate-200 text-slate-400'
+                  ? 'bg-[#172033] border-[#2C4678] text-[#8BB8FF]'
+                  : 'bg-[#14171D] border-[#252934] text-[#6E7687]'
               }`}
               title="Bật / Tắt giọng nói đếm nhịp"
             >
@@ -782,10 +783,10 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
               <button
                 type="button"
                 onClick={() => void startCaptureFlow()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-600 text-white font-bold text-sm hover:bg-sky-700 shadow-sm cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl obs-btn-primary font-bold text-xs sm:text-sm cursor-pointer"
               >
                 <Camera className="w-4 h-4" aria-hidden="true" />
-                Bật Camera (5s Vào Vị Trí + 5s Khóa Mốc)
+                Bật Camera (5s + 5s)
               </button>
             ) : (
               <>
@@ -794,15 +795,15 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                   onClick={() => {
                     recalibrateRequestRef.current = true;
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#161920] border border-[#2A303E] text-[#D3D8E3] font-bold text-xs hover:text-white cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  Khóa lại mốc 0 (5s)
+                  Khóa mốc 0
                 </button>
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-white font-bold text-sm hover:bg-rose-700 shadow-sm cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#341620] border border-[#722A3F] text-[#FDA4AF] font-bold text-xs sm:text-sm cursor-pointer"
                 >
                   <Square className="w-4 h-4" aria-hidden="true" />
                   Dừng Camera
@@ -813,9 +814,9 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
         </div>
 
         {videoSource === 'video' && (
-          <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-teal-50 border border-teal-200 text-xs">
-            <Upload className="w-4 h-4 text-teal-700" aria-hidden="true" />
-            <label htmlFor="upload-mp4-data" className="font-bold text-teal-950">
+          <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-[#10251C] border border-[#22513C] text-xs">
+            <Upload className="w-4 h-4 text-[#6EE7B7]" aria-hidden="true" />
+            <label htmlFor="upload-mp4-data" className="font-bold text-[#D1FAE5]">
               Chọn video quay sẵn (.mp4 / .mov):
             </label>
             <input
@@ -828,7 +829,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                 if (uploadedVideoUrl) URL.revokeObjectURL(uploadedVideoUrl);
                 setUploadedVideoUrl(URL.createObjectURL(f));
               }}
-              className="text-xs text-teal-900 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-teal-600 file:text-white file:font-semibold cursor-pointer"
+              className="text-xs text-[#A7F3D0] file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#1E4433] file:text-[#6EE7B7] file:font-semibold cursor-pointer"
             />
           </div>
         )}
@@ -838,9 +839,9 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-sm font-medium"
+          className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#2E131B] border border-[#6E273B] text-[#FECDD3] text-xs sm:text-sm font-medium"
         >
-          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <AlertTriangle className="w-5 h-5 text-[#FB7185] shrink-0 mt-0.5" aria-hidden="true" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -849,15 +850,15 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2.5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-sm font-semibold"
+          className="flex items-center gap-2.5 p-3.5 rounded-xl bg-[#10251C] border border-[#22513C] text-[#6EE7B7] text-xs sm:text-sm font-semibold"
         >
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
+          <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* Main 2-Column Layout: Left = Live Webcam Canvas + Rep Review | Right = Visual Pose Guide Card */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      {/* Main 2-Column Layout */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-7 space-y-4">
           <CollectorCanvas
             videoRef={videoRef}
@@ -887,11 +888,11 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
             }
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 px-1">
-            <span>Trạng thái AI: <strong className="text-slate-700">{engineStatus}</strong></span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8B93A4] px-1">
+            <span>Trạng thái AI: <strong className="text-[#E5E9F0]">{engineStatus}</strong></span>
             {neutralCal && (
-              <span className="text-emerald-700 font-semibold">
-                Mốc 0 (5s) đã khóa: Xoay ghế {Math.round(((neutralCal.bodyYawRad ?? 0) * 180) / Math.PI)}° • Lưng nghiêng {neutralCal.trunkLateral0Deg}° • Ngả {neutralCal.trunkSagittal0Deg}° • Góc nghỉ {neutralCal.restPrimaryAngleDeg}°
+              <span className="text-[#6EE7B7] font-semibold">
+                Mốc 0 (5s): Xoay {Math.round(((neutralCal.bodyYawRad ?? 0) * 180) / Math.PI)}° • Nghiêng {neutralCal.trunkLateral0Deg}° • Ngả {neutralCal.trunkSagittal0Deg}° • Nghỉ {neutralCal.restPrimaryAngleDeg}°
               </span>
             )}
           </div>
@@ -914,7 +915,6 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
           )}
         </div>
 
-        {/* Right: Visual Pose Guide Card for Volunteers */}
         <div className="xl:col-span-5">
           <PoseGuideCard
             exerciseId={exerciseId}

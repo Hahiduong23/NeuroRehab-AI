@@ -1,23 +1,26 @@
 /**
- * Realtime AI Rehabilitation Trainer Studio (Phase 3 Main Screen).
+ * Realtime AI Rehabilitation Trainer Studio (Obsidian Dark UI + Daily Roadmap Checklist).
  * Powered by the user's own PyTorch-trained MLP-AE Conditional Temporal Autoencoder
  * running 100% locally in the browser (< 1 ms/rep) on top of 33-point MediaPipe 3D pose.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   Award,
+  CalendarCheck2,
   Camera,
   CheckCircle2,
   ClipboardCheck,
   Cpu,
+  FastForward,
   RotateCcw,
   Save,
   ShieldAlert,
   Sparkles,
   Square,
+  Target,
   Timer,
   Volume2,
   VolumeX,
@@ -37,7 +40,6 @@ import {
 import {
   applySessionToProgress,
   BASE_DAILY_REPS,
-  buildTodayPlan,
   computeLevelTargetDeg,
   evaluateRepForLevel,
   finalizeSessionRecord,
@@ -54,6 +56,7 @@ import type {
   PoseFrameResult,
 } from '../../types/dataset';
 import type {
+  DailyRoadmapRecord,
   EvaluatedRepRecord,
   ExerciseProgressState,
   PatientProfile,
@@ -67,7 +70,12 @@ import { RehabCanvas } from './RehabCanvas';
 interface RehabTrainerStudioProps {
   profile: PatientProfile;
   exerciseStates: Record<ExerciseId, ExerciseProgressState>;
-  jumpExerciseSignal?: { id: ExerciseId; seq: number } | null;
+  dailyRoadmap: DailyRoadmapRecord;
+  selectedExerciseId: ExerciseId;
+  onSelectExercise: (id: ExerciseId) => void;
+  isWeeklyAssessment: boolean;
+  onToggleWeeklyAssessment: (weekly: boolean) => void;
+  onAdvanceNextDay: () => Promise<void>;
   onSessionCompleted: (session: RehabSessionRecord) => Promise<void>;
   onNavigateDashboard: () => void;
 }
@@ -75,20 +83,17 @@ interface RehabTrainerStudioProps {
 export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
   profile,
   exerciseStates,
-  jumpExerciseSignal,
+  dailyRoadmap,
+  selectedExerciseId,
+  onSelectExercise,
+  isWeeklyAssessment,
+  onToggleWeeklyAssessment,
+  onAdvanceNextDay,
   onSessionCompleted,
   onNavigateDashboard,
 }) => {
-  const todayPlan = useMemo(
-    () => buildTodayPlan(profile, exerciseStates),
-    [profile, exerciseStates]
-  );
-
-  const [exerciseId, setExerciseId] = useState<ExerciseId>(
-    () => todayPlan[0]?.exerciseId ?? 'UE-01'
-  );
+  const exerciseId = selectedExerciseId;
   const [side, setSide] = useState<ActiveSide>(profile.affectedSide);
-  const [isWeeklyAssessment, setIsWeeklyAssessment] = useState<boolean>(false);
   const [manualLevelOverride, setManualLevelOverride] = useState<RehabLevel | null>(null);
   const [modelVariant, setModelVariant] = useState<PoseModelVariant>('full');
   const [mirrorVideo, setMirrorVideo] = useState<boolean>(true);
@@ -123,7 +128,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
   const [showRepBanner, setShowRepBanner] = useState<boolean>(false);
   const [stsElapsedSec, setStsElapsedSec] = useState<number | null>(null);
 
-  // Post-session check-in dialog (native <dialog> per modern-web-guidance)
+  // Post-session Pain/Fatigue dialog + outcome summary
   const [showFinishDialog, setShowFinishDialog] = useState<boolean>(false);
   const [painScore, setPainScore] = useState<number>(1);
   const [fatigueScore, setFatigueScore] = useState<number>(2);
@@ -131,7 +136,6 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     session: RehabSessionRecord;
   } | null>(null);
 
-  const finishDialogRef = useRef<HTMLDialogElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -139,16 +143,11 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
   const segmenterRef = useRef<AutoRepSegmenter | null>(null);
   const voiceRef = useRef<VietnameseVoiceCoach>(new VietnameseVoiceCoach());
   const recalibrateRequestRef = useRef<boolean>(false);
+  const finishDialogRef = useRef<HTMLDialogElement | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
   const stsStartMsRef = useRef<number | null>(null);
   const repCountRef = useRef<number>(0);
 
-  // Sync side when profile changes
-  useEffect(() => {
-    setSide(profile.affectedSide);
-  }, [profile.affectedSide]);
-
-  // Load user's trained MLP-AE weights JSON on mount
   useEffect(() => {
     let active = true;
     loadTrainedAutoencoder()
@@ -174,14 +173,6 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
   }, [profile.affectedSide]);
 
   useEffect(() => {
-    if (jumpExerciseSignal) {
-      setExerciseId(jumpExerciseSignal.id);
-      setManualLevelOverride(null);
-    }
-  }, [jumpExerciseSignal]);
-
-  // Sync native <dialog> open/close cleanly
-  useEffect(() => {
     const dlg = finishDialogRef.current;
     if (!dlg) return;
     if (showFinishDialog && !dlg.open) {
@@ -191,7 +182,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     }
   }, [showFinishDialog]);
 
-  const activePlanItem = todayPlan.find((p) => p.exerciseId === exerciseId);
+  const activePlanItem = dailyRoadmap.items.find((p) => p.exerciseId === exerciseId);
   const activeState = exerciseStates[exerciseId];
   const activeLevel: RehabLevel = manualLevelOverride ?? activeState.currentLevel;
   const spec = EXERCISE_SPECS[exerciseId];
@@ -209,6 +200,11 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
   const targetReps = isWeeklyAssessment
     ? BASE_DAILY_REPS
     : activePlanItem?.totalTargetReps ?? BASE_DAILY_REPS + activeState.pendingCarryOverReps;
+
+  const completedTodayCount = dailyRoadmap.items.filter((it) =>
+    dailyRoadmap.completedExerciseIds.includes(it.exerciseId)
+  ).length;
+  const isCurrentDoneToday = dailyRoadmap.completedExerciseIds.includes(exerciseId);
 
   const liveParamsRef = useRef({
     exerciseId,
@@ -269,7 +265,6 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     setShowRepBanner(false);
   }, []);
 
-  // Reset current exercise session buffer when switching exercise or side
   useEffect(() => {
     stopCamera();
     setNeutralCal(null);
@@ -277,6 +272,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     setLatestRep(null);
     setLatestFaultyLandmarks([]);
     setStsElapsedSec(null);
+    setManualLevelOverride(null);
     stsStartMsRef.current = null;
     repCountRef.current = 0;
     setErrorMsg('');
@@ -438,7 +434,6 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 activeNeutral = calRes.calibration;
                 setNeutralCal(activeNeutral);
                 setErrorMsg('');
-                // Allow fast duration so uncontrolled fast reps ARE still segmented & caught by MLP-AE!
                 segmenterRef.current = new AutoRepSegmenter(p.exerciseId, p.side, activeNeutral, true);
                 localStage = 'COUNTDOWN';
                 stageStartMs = nowMs;
@@ -470,7 +465,6 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             setFramingOk(out.framingOk);
             setFramingMessageVi(out.framingMessageVi);
 
-            // Start 5xSTS stopwatch on first LE-02 movement initiation
             if (p.exerciseId === 'LE-02' && stsStartMsRef.current === null && startedFreshRep) {
               stsStartMsRef.current = nowMs;
             }
@@ -479,7 +473,6 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
               const nextIdx = repCountRef.current + 1;
               repCountRef.current = nextIdx;
 
-              // Run User-Trained Conditional MLP-AE Inference (< 1 ms!)
               const aeOut = p.aeEngine.evaluateRep(
                 out.completedRep.features32x16,
                 out.completedRep.summary,
@@ -595,24 +588,176 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     <div className="space-y-5">
       <video ref={videoRef} playsInline muted className="hidden" />
 
-      {/* Pre-Session Clinical Red-Flag Safety Check */}
+      {/* Top Header Row (Reference-matched: Crisp Title + Primary Periwinkle CTA) */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-[#F5F7FB]">
+            {isWeeklyAssessment
+              ? 'Đánh Giá Tuần Chuẩn Hóa'
+              : `Lộ Trình Ngày ${dailyRoadmap.dayNumber}`}
+          </h2>
+          <p className="text-xs sm:text-sm text-[#8B93A4] mt-0.5">
+            {isWeeklyAssessment
+              ? 'Mốc góc & điểm AI cố định (≥ 75%) để so sánh công bằng giữa các tuần phục hồi.'
+              : `${dailyRoadmap.focusLabelVi} • Hoàn thành từng bài để tick xanh lộ trình hôm nay.`}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setVoiceEnabled((v) => !v)}
+            aria-label={voiceEnabled ? 'Tắt giọng nói' : 'Bật giọng nói'}
+            className={`p-2.5 rounded-xl border cursor-pointer transition-colors ${
+              voiceEnabled
+                ? 'bg-[#172033] border-[#2C4678] text-[#8BB8FF]'
+                : 'bg-[#14171D] border-[#252934] text-[#6E7687]'
+            }`}
+          >
+            {voiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
+
+          {stage === 'STOPPED' ? (
+            <button
+              type="button"
+              disabled={!aeEngine}
+              onClick={() => void startLiveRehab()}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl obs-btn-primary disabled:opacity-40 font-bold text-xs sm:text-sm cursor-pointer transition-all"
+            >
+              <Camera className="w-4 h-4" aria-hidden="true" />
+              Bật Camera &amp; Tập AI
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  recalibrateRequestRef.current = true;
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#161920] hover:bg-[#1E222C] border border-[#2A303E] text-[#D3D8E3] font-bold text-xs cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                Khóa mốc 0
+              </button>
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#341620] hover:bg-[#481D2B] border border-[#722A3F] text-[#FDA4AF] font-bold text-xs cursor-pointer"
+              >
+                <Square className="w-3.5 h-3.5" aria-hidden="true" />
+                Dừng Camera
+              </button>
+            </>
+          )}
+
+          {sessionReps.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                stopCamera();
+                setShowFinishDialog(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#143024] hover:bg-[#1A4231] border border-[#2B6E51] text-[#6EE7B7] font-extrabold text-xs sm:text-sm cursor-pointer"
+            >
+              <Save className="w-4 h-4" aria-hidden="true" />
+              Lưu buổi ({sessionReps.length} rep)
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 3 Precision Obsidian KPI Cards (Mirroring Screenshot Top Stat Row) */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="obs-card rounded-2xl p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#9BA3B5]">Tiến độ Ngày {dailyRoadmap.dayNumber}</span>
+            <span className="w-7 h-7 rounded-lg bg-[#1A1D25] border border-[#282D3A] flex items-center justify-center text-[#6EE7B7]">
+              <CalendarCheck2 className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-3xl font-bold tracking-tight tabular-nums text-[#F5F7FB]">
+              {completedTodayCount}
+              <span className="text-lg text-[#687082] font-semibold">/{dailyRoadmap.items.length}</span>
+            </span>
+            {completedTodayCount >= dailyRoadmap.items.length && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#132C21] text-[#6EE7B7] border border-[#22513C]">
+                • Hoàn tất!
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 text-[11px] text-[#788092]">
+            {completedTodayCount >= dailyRoadmap.items.length
+              ? 'Đã xong đủ 5 bài hôm nay — bấm Sang Ngày tiếp theo!'
+              : `Còn ${dailyRoadmap.items.length - completedTodayCount} bài trong lộ trình hôm nay`}
+          </div>
+        </div>
+
+        <div className="obs-card rounded-2xl p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#9BA3B5]">Mục tiêu bài đang tập</span>
+            <span className="w-7 h-7 rounded-lg bg-[#1A1D25] border border-[#282D3A] flex items-center justify-center text-[#8BB8FF]">
+              <Target className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-3xl font-bold tracking-tight tabular-nums text-[#F5F7FB]">
+              {targetAngleDeg}°
+            </span>
+            <span className="text-xs font-bold text-[#8BB8FF]">AI ≥ {minTechScorePct}%</span>
+          </div>
+          <div className="mt-1.5 text-[11px] text-[#788092] truncate">
+            {spec.code} · {isWeeklyAssessment ? 'Đánh giá tuần' : REHAB_LEVELS[activeLevel].nameVi}
+          </div>
+        </div>
+
+        <div className="obs-card rounded-2xl p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#9BA3B5]">Lượt tập phiên hiện tại</span>
+            <span className="w-7 h-7 rounded-lg bg-[#1A1D25] border border-[#282D3A] flex items-center justify-center text-[#C4B5FD]">
+              <Activity className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-3xl font-bold tracking-tight tabular-nums text-[#F5F7FB]">
+              {sessionReps.length}
+              <span className="text-lg text-[#687082] font-semibold">/{targetReps}</span>
+            </span>
+            {latestRep && (
+              <span
+                className={`text-xs font-bold ${
+                  latestRep.passed ? 'text-[#6EE7B7]' : 'text-[#FDA4AF]'
+                }`}
+              >
+                Gần nhất {latestRep.techScorePct}%
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 text-[11px] text-[#788092]">
+            Đạt <strong className="text-[#6EE7B7]">{passedCount}</strong> • Chưa đạt{' '}
+            <strong className="text-[#FDA4AF]">{failedCount}</strong>
+            {isCurrentDoneToday && ' • ✓ Đã tick hôm nay'}
+          </div>
+        </div>
+      </section>
+
+      {/* Pre-Session Red-Flag Safety Banner (Compact Dark Amber) */}
       {!redFlagConfirmed && (
-        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <ShieldAlert className="w-6 h-6 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="text-xs sm:text-sm text-amber-950">
-              <p className="font-extrabold">Kiểm tra an toàn trước buổi tập (Red-Flag Check):</p>
-              <p className="mt-0.5 text-amber-900">
-                Đảm bảo hiện tại <strong>không chóng mặt, không đau ngực/khó thở, không co cứng cơ cấp</strong> và có ghế tựa vững đặt sát tường (không dùng ghế xoay). Dừng ngay nếu đau tăng ≥ 7/10.
-              </p>
+        <div className="rounded-2xl bg-[#221A10] border border-[#4D3819] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-5 h-5 text-[#FBBF24] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="text-xs text-[#FDE68A]/90 leading-relaxed">
+              <strong className="text-[#FDE68A]">Kiểm tra an toàn trước buổi tập:</strong> Đảm bảo
+              không chóng mặt, không đau ngực/khó thở và dùng ghế tựa chắc chắn đặt sát tường. Dừng
+              ngay nếu đau tăng ≥ 7/10.
             </div>
           </div>
           <button
             type="button"
             onClick={() => setRedFlagConfirmed(true)}
-            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer shrink-0 shadow-sm"
+            className="px-3.5 py-1.5 rounded-xl bg-[#3A2B14] hover:bg-[#4F3B1B] border border-[#745524] text-[#FDE68A] text-xs font-bold cursor-pointer shrink-0"
           >
-            Tôi đã sẵn sàng & An toàn
+            Đã kiểm tra &amp; Sẵn sàng
           </button>
         </div>
       )}
@@ -621,269 +766,241 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
       {lastOutcomeBanner && (
         <div
           role="status"
-          className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4"
+          className="rounded-2xl bg-[#10251C] border border-[#235740] p-4 flex flex-wrap items-center justify-between gap-3"
         >
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-emerald-900 font-extrabold text-sm">
-              <Award className="w-5 h-5 text-emerald-600" aria-hidden="true" />
-              Đã lưu buổi tập {lastOutcomeBanner.session.exerciseId} (
+            <div className="flex items-center gap-2 text-[#6EE7B7] font-bold text-sm">
+              <Award className="w-4 h-4" aria-hidden="true" />
+              Đã lưu &amp; tick hoàn thành {lastOutcomeBanner.session.exerciseId} (
               {lastOutcomeBanner.session.passedReps}/{lastOutcomeBanner.session.totalReps} rep đạt •
-              AI trung bình {lastOutcomeBanner.session.avgTechScorePct}% • LSI{' '}
+              AI {lastOutcomeBanner.session.avgTechScorePct}% • LSI{' '}
               {lastOutcomeBanner.session.avgLsiPct}%)
             </div>
-            <p className="text-xs sm:text-sm text-emerald-950 font-medium">
-              <strong>Phác đồ cập nhật cho ngày mai:</strong>{' '}
+            <p className="text-xs text-[#D1FAE5]/90">
+              <strong>Cập nhật cho Ngày {dailyRoadmap.dayNumber + 1}:</strong>{' '}
               {lastOutcomeBanner.session.prescriptionSummaryVi}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onNavigateDashboard}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shrink-0"
-          >
-            Xem Biểu Đồ Tiến Độ Thật →
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void onAdvanceNextDay()}
+              className="px-3 py-2 rounded-xl bg-[#172338] hover:bg-[#1E2E4A] border border-[#304C80] text-[#8BB8FF] text-xs font-bold cursor-pointer"
+            >
+              Xem Ngày {dailyRoadmap.dayNumber + 1} →
+            </button>
+            <button
+              type="button"
+              onClick={onNavigateDashboard}
+              className="px-3.5 py-2 rounded-xl obs-btn-primary text-xs font-bold cursor-pointer"
+            >
+              Xem Biểu Đồ Thật
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Today's Adaptive Prescription Strip (Priority 1 Remedial -> Priority 2 Supplementary -> Scheduled) */}
-      <section aria-label="Phác đồ tập hôm nay" className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+      {/* Today's 5-Exercise Roadmap Cards (With Live ✓ Completion Checkmarks) */}
+      <section className="obs-card rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-sky-600" aria-hidden="true" />
-              Phác Đồ Thích Ứng Hôm Nay (Tối đa 5 bài an toàn • 4 Cấp độ tăng dần)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Bấm chọn bất kỳ bài nào để tập ngay; bài tập sai nhiều từ buổi trước tự động ghim ưu tiên đầu danh sách kèm bài bổ trợ.
-            </p>
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#7CA8FA]" aria-hidden="true" />
+            <h3 className="text-xs sm:text-sm font-bold text-[#F1F4F9]">
+              Lộ Trình 5 Bài Hôm Nay (Ngày {dailyRoadmap.dayNumber} • {completedTodayCount}/
+              {dailyRoadmap.items.length} hoàn thành)
+            </h3>
           </div>
-
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-900 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isWeeklyAssessment}
-              onChange={(e) => setIsWeeklyAssessment(e.target.checked)}
-              className="accent-indigo-600 w-4 h-4"
-            />
-            <ClipboardCheck className="w-4 h-4 text-indigo-600" aria-hidden="true" />
-            Chế độ Đánh giá tuần (mục tiêu cố định + 5xSTS)
-          </label>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onToggleWeeklyAssessment(!isWeeklyAssessment)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                isWeeklyAssessment
+                  ? 'bg-[#251B3A] border-[#6D47C7] text-[#DDD6FE]'
+                  : 'bg-[#171A22] border-[#272C39] text-[#A2AAB9] hover:text-white'
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              {isWeeklyAssessment ? 'Đang bật Đánh giá tuần' : 'Đánh giá tuần'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void onAdvanceNextDay()}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#172033] hover:bg-[#1F2C47] border border-[#2D4470] text-[#8BB8FF] cursor-pointer"
+            >
+              <FastForward className="w-3 h-3" />
+              Sang Ngày {dailyRoadmap.dayNumber + 1}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-          {todayPlan.map((item) => {
+          {dailyRoadmap.items.map((item) => {
             const ex = EXERCISE_SPECS[item.exerciseId];
-            const selected = item.exerciseId === exerciseId;
+            const done = dailyRoadmap.completedExerciseIds.includes(item.exerciseId);
+            const selected = !isWeeklyAssessment && exerciseId === item.exerciseId;
+            const liveState = exerciseStates[item.exerciseId];
+            const hasNextDayCarry = liveState.pendingCarryOverReps > 0;
+
             return (
               <button
                 key={item.exerciseId}
                 type="button"
                 onClick={() => {
-                  setExerciseId(item.exerciseId);
-                  setManualLevelOverride(null);
+                  onSelectExercise(item.exerciseId);
+                  onToggleWeeklyAssessment(false);
                 }}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                   selected
-                    ? 'bg-sky-50 border-sky-600 ring-2 ring-sky-200 shadow-sm'
-                    : item.reason === 'remedial'
-                      ? 'bg-rose-50/60 border-rose-300 hover:bg-rose-50'
-                      : item.reason === 'supplementary'
-                        ? 'bg-amber-50/60 border-amber-300 hover:bg-amber-50'
-                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                    ? 'bg-gradient-to-b from-[#1A253C] to-[#131A29] border-[#4A76C5] shadow-[0_0_20px_rgba(124,168,250,0.16)]'
+                    : done
+                      ? 'bg-[#101C17] border-[#1F4433] hover:border-[#2C644A]'
+                      : 'bg-[#13151B] border-[#222631] hover:border-[#343B4D]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-extrabold text-slate-900">{ex.code}</span>
+                <div className="flex items-center justify-between gap-1.5">
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      item.reason === 'remedial'
-                        ? 'bg-rose-600 text-white'
-                        : item.reason === 'supplementary'
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-slate-800 text-white'
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      done
+                        ? 'bg-[#132C21] text-[#6EE7B7] border border-[#22513C]'
+                        : item.reason === 'remedial'
+                          ? 'bg-[#31151E] text-[#FDA4AF] border border-[#612336]'
+                          : item.reason === 'supplementary'
+                            ? 'bg-[#2C2011] text-[#FCD34D] border border-[#5B411B]'
+                            : 'bg-[#1C202B] text-[#A2AAB9] border border-[#2D3343]'
                     }`}
                   >
-                    {item.reasonBadgeVi}
+                    <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                    {done
+                      ? 'Đã xong ✓'
+                      : item.reason === 'remedial'
+                        ? `Tập bù +${item.carryOverReps}`
+                        : item.reason === 'supplementary'
+                          ? 'Bổ trợ khớp'
+                          : `Cấp ${item.level}`}
+                  </span>
+                  <span className="text-[11px] font-mono font-bold text-[#8B93A4]">
+                    {item.totalTargetReps} rep
                   </span>
                 </div>
-                <div className="text-xs font-bold text-slate-800 mt-1 line-clamp-1">
-                  {ex.nameVi}
-                </div>
-                <div className="text-[11px] text-slate-600 mt-1">
-                  {item.totalTargetReps} rep • ≥{item.targetAngleDeg}° • AI ≥{item.minTechScorePct}%
+
+                <div>
+                  <div className="text-xs font-bold text-[#F1F4F9] leading-snug">
+                    {ex.code} — {ex.nameVi.split('(')[0].trim()}
+                  </div>
+                  <div className="text-[11px] text-[#7D8597] mt-0.5">
+                    ≥ {item.targetAngleDeg}° • AI ≥ {item.minTechScorePct}%
+                  </div>
+                  {done && hasNextDayCarry && (
+                    <div className="text-[10px] text-[#FDA4AF] mt-1 font-semibold">
+                      ↳ Mai: Tập bù +{liveState.pendingCarryOverReps} rep
+                    </div>
+                  )}
                 </div>
               </button>
             );
           })}
         </div>
+      </section>
 
-        {/* Full 6-exercise selector + Side + Level Override (for quick realtime testing) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex flex-wrap items-center gap-3">
+      {/* Compact Dark Config Strip */}
+      <section className="obs-card-subtle rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center gap-1.5">
+            <label htmlFor="rehab-ex-pick" className="text-[#7E8799] font-semibold">
+              Động tác:
+            </label>
+            <select
+              id="rehab-ex-pick"
+              value={exerciseId}
+              onChange={(e) => onSelectExercise(e.target.value as ExerciseId)}
+              className="obs-input rounded-lg px-2.5 py-1.5 font-bold text-xs"
+            >
+              {EXERCISE_LIST.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.code} — {ex.nameVi}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5">
+            <label htmlFor="rehab-side-pick" className="text-[#7E8799] font-semibold">
+              Bên:
+            </label>
+            <select
+              id="rehab-side-pick"
+              value={side}
+              onChange={(e) => setSide(e.target.value as ActiveSide)}
+              className="obs-input rounded-lg px-2.5 py-1.5 font-bold text-xs"
+            >
+              <option value="right">Bên Phải</option>
+              <option value="left">Bên Trái</option>
+            </select>
+          </div>
+
+          {!isWeeklyAssessment && (
             <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="rehab-ex-pick" className="font-bold text-slate-600">
-                Chọn nhanh cả 6 bài:
+              <label htmlFor="rehab-level-pick" className="text-[#7E8799] font-semibold">
+                Cấp:
               </label>
               <select
-                id="rehab-ex-pick"
-                value={exerciseId}
-                onChange={(e) => {
-                  setExerciseId(e.target.value as ExerciseId);
-                  setManualLevelOverride(null);
-                }}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold text-slate-900"
+                id="rehab-level-pick"
+                value={activeLevel}
+                onChange={(e) => setManualLevelOverride(Number(e.target.value) as RehabLevel)}
+                className="obs-input rounded-lg px-2.5 py-1.5 font-bold text-xs text-[#8BB8FF]"
               >
-                {EXERCISE_LIST.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.code} — {x.nameVi} (Cấp {exerciseStates[x.id].currentLevel})
+                {([1, 2, 3, 4] as RehabLevel[]).map((lv) => (
+                  <option key={lv} value={lv}>
+                    {REHAB_LEVELS[lv].nameVi} (AI ≥ {REHAB_LEVELS[lv].minTechScorePct}%)
                   </option>
                 ))}
               </select>
             </div>
+          )}
+        </div>
 
-            <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="rehab-side-pick" className="font-bold text-slate-600">
-                Chi tập:
-              </label>
-              <select
-                id="rehab-side-pick"
-                value={side}
-                onChange={(e) => setSide(e.target.value as ActiveSide)}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-bold text-slate-900"
-              >
-                <option value="right">Bên Phải</option>
-                <option value="left">Bên Trái</option>
-              </select>
-            </div>
-
-            {!isWeeklyAssessment && (
-              <div className="inline-flex items-center gap-1.5">
-                <label htmlFor="rehab-level-pick" className="font-bold text-slate-600">
-                  Cấp độ:
-                </label>
-                <select
-                  id="rehab-level-pick"
-                  value={activeLevel}
-                  onChange={(e) => setManualLevelOverride(Number(e.target.value) as RehabLevel)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-bold text-sky-800"
-                >
-                  {([1, 2, 3, 4] as RehabLevel[]).map((lv) => (
-                    <option key={lv} value={lv}>
-                      {REHAB_LEVELS[lv].nameVi} (AI ≥ {REHAB_LEVELS[lv].minTechScorePct}%)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="rehab-mp-var" className="font-semibold text-slate-600">
-                Pose:
-              </label>
-              <select
-                id="rehab-mp-var"
-                value={modelVariant}
-                onChange={(e) => setModelVariant(e.target.value as PoseModelVariant)}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold"
-              >
-                <option value="full">Full (Chuẩn)</option>
-                <option value="lite">Lite (Nhanh)</option>
-              </select>
-            </div>
-
-            <label className="inline-flex items-center gap-1 cursor-pointer text-slate-700">
-              <input
-                type="checkbox"
-                checked={mirrorVideo}
-                onChange={(e) => setMirrorVideo(e.target.checked)}
-              />
-              Lật gương
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center gap-1.5">
+            <label htmlFor="rehab-mp-var" className="text-[#7E8799] font-semibold">
+              Pose:
             </label>
-          </div>
-
-          {/* Primary Camera & Save Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setVoiceEnabled((v) => !v)}
-              aria-label={voiceEnabled ? 'Tắt giọng nói' : 'Bật giọng nói'}
-              className={`p-2 rounded-xl border cursor-pointer ${
-                voiceEnabled
-                  ? 'bg-sky-50 border-sky-300 text-sky-700'
-                  : 'bg-slate-50 border-slate-200 text-slate-400'
-              }`}
+            <select
+              id="rehab-mp-var"
+              value={modelVariant}
+              onChange={(e) => setModelVariant(e.target.value as PoseModelVariant)}
+              className="obs-input rounded-lg px-2 py-1 text-xs font-semibold"
             >
-              {voiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            </button>
-
-            {stage === 'STOPPED' ? (
-              <button
-                type="button"
-                disabled={!aeEngine}
-                onClick={() => void startLiveRehab()}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm shadow-sm ${
-                  aeEngine
-                    ? 'bg-sky-600 hover:bg-sky-700 text-white cursor-pointer'
-                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                }`}
-              >
-                <Camera className="w-4 h-4" aria-hidden="true" />
-                Bật Camera & Tập AI (5s + 5s)
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    recalibrateRequestRef.current = true;
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  Khóa lại mốc 0
-                </button>
-                <button
-                  type="button"
-                  onClick={stopCamera}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer"
-                >
-                  <Square className="w-3.5 h-3.5" aria-hidden="true" />
-                  Dừng Camera
-                </button>
-              </>
-            )}
-
-            {sessionReps.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  stopCamera();
-                  setShowFinishDialog(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm shadow-sm cursor-pointer"
-              >
-                <Save className="w-4 h-4" aria-hidden="true" />
-                Hoàn tất & Lưu buổi ({sessionReps.length} rep)
-              </button>
-            )}
+              <option value="full">Full (Chuẩn)</option>
+              <option value="lite">Lite (Nhanh)</option>
+            </select>
           </div>
+
+          <label className="inline-flex items-center gap-1.5 cursor-pointer text-[#B5BDCE]">
+            <input
+              type="checkbox"
+              checked={mirrorVideo}
+              onChange={(e) => setMirrorVideo(e.target.checked)}
+              className="accent-[#7CA8FA]"
+            />
+            Lật gương
+          </label>
         </div>
       </section>
 
       {(errorMsg || aeLoadError) && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-sm font-medium"
+          className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#2E131B] border border-[#6E273B] text-[#FECDD3] text-xs font-medium"
         >
-          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <AlertTriangle className="w-4 h-4 text-[#FB7185] shrink-0 mt-0.5" aria-hidden="true" />
           <span>{errorMsg || aeLoadError}</span>
         </div>
       )}
 
-      {/* Main 2-Column Realtime AI Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left: Live Webcam + Skeleton + Post-Rep Giant Banner */}
+      {/* Main 2-Column Live Webcam & Explainable AI Workspace */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left: Live Webcam + Skeleton + Post-Rep Banner */}
         <div className="xl:col-span-7 space-y-3">
           <RehabCanvas
             videoRef={videoRef}
@@ -914,16 +1031,13 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             faultyLandmarks={latestFaultyLandmarks}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8B93A4] px-1">
             <span className="inline-flex items-center gap-1.5">
-              <Cpu className="w-4 h-4 text-emerald-600" aria-hidden="true" />
+              <Cpu className="w-3.5 h-3.5 text-[#6EE7B7]" aria-hidden="true" />
               {aeEngine ? (
                 <span>
-                  AI tự huấn luyện:{' '}
-                  <strong className="text-slate-900">
-                    {aeEngine.metadata.modelName} (ROC-AUC {aeEngine.metadata.benchmarkSummary.rocAuc})
-                  </strong>{' '}
-                  • {engineStatus}
+                  <strong className="text-[#E5E9F0]">{aeEngine.metadata.modelName}</strong> (ROC-AUC{' '}
+                  {aeEngine.metadata.benchmarkSummary.rocAuc}) • {engineStatus}
                 </span>
               ) : (
                 <span>Đang tải trọng số mô hình MLP-AE...</span>
@@ -931,40 +1045,40 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             </span>
 
             {neutralCal && (
-              <span className="text-emerald-700 font-semibold">
-                Mốc 0 (5s): Xoay {Math.round(((neutralCal.bodyYawRad ?? 0) * 180) / Math.PI)}° •
-                Nghỉ {neutralCal.restPrimaryAngleDeg}°
+              <span className="text-[#6EE7B7] font-semibold">
+                Mốc 0: Xoay {Math.round(((neutralCal.bodyYawRad ?? 0) * 180) / Math.PI)}° • Nghỉ{' '}
+                {neutralCal.restPrimaryAngleDeg}°
               </span>
             )}
           </div>
 
           {exerciseId === 'LE-02' && stsElapsedSec !== null && (
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs font-bold">
-              <Timer className="w-4 h-4 text-indigo-600" aria-hidden="true" />
+            <div className="flex items-center gap-2 p-3 rounded-xl bg-[#1A1830] border border-[#3E3572] text-[#DDD6FE] text-xs font-semibold">
+              <Timer className="w-4 h-4 text-[#A78BFA]" aria-hidden="true" />
               <span>
                 Nghiệm pháp 5xSTS (5 lần Ngồi–Đứng):{' '}
-                <strong className="text-base text-indigo-700">{stsElapsedSec} giây</strong>{' '}
+                <strong className="text-sm text-white">{stsElapsedSec} giây</strong>{' '}
                 {stsElapsedSec <= 12
                   ? '(Tốt — nguy cơ té ngã thấp)'
                   : stsElapsedSec <= 15
-                    ? '(Trung bình — tiếp tục rèn sức mạnh chi dưới)'
-                    : '(Chậm > 15s — cần tập chậm an toàn có người hỗ trợ)'}
+                    ? '(Trung bình — tiếp tục rèn sức mạnh đùi)'
+                    : '(Chậm > 15s — tập chậm an toàn có người hỗ trợ)'}
               </span>
             </div>
           )}
         </div>
 
-        {/* Right: Live Autoencoder Diagnosis + Exercise Guide + Rep History */}
+        {/* Right: Live MLP-AE Diagnosis + Exercise Guide + Rep Table */}
         <div className="xl:col-span-5 space-y-4">
-          {/* Live MLP-AE Rep Evaluation & Reconstruction Residual Breakdown */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+          {/* Live MLP-AE Diagnosis */}
+          <div className="obs-card rounded-2xl p-4 space-y-3.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-                <Activity className="w-4 h-4 text-sky-600" aria-hidden="true" />
-                Chẩn Đoán Autoencoder Trực Tiếp (MLP-AE)
+              <h3 className="text-sm font-bold text-[#F3F5F8] flex items-center gap-1.5">
+                <Activity className="w-4 h-4 text-[#7CA8FA]" aria-hidden="true" />
+                Chẩn Đoán Autoencoder Trực Tiếp
               </h3>
               {latestRep && (
-                <span className="text-[11px] font-bold text-slate-500">
+                <span className="text-[11px] font-mono text-[#7E8799]">
                   {latestRep.inferenceMs} ms/rep
                 </span>
               )}
@@ -975,74 +1089,80 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 <div
                   className={`p-3.5 rounded-xl border ${
                     latestRep.passed
-                      ? 'bg-emerald-50 border-emerald-300'
+                      ? 'bg-[#10251C] border-[#22513C]'
                       : latestRep.failReason === 'rom_shortfall'
-                        ? 'bg-amber-50 border-amber-300'
-                        : 'bg-rose-50 border-rose-300'
+                        ? 'bg-[#251D10] border-[#57411C]'
+                        : 'bg-[#2A131B] border-[#66263A]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`text-sm font-extrabold flex items-center gap-1.5 ${
+                      className={`text-xs sm:text-sm font-bold flex items-center gap-1.5 ${
                         latestRep.passed
-                          ? 'text-emerald-900'
+                          ? 'text-[#6EE7B7]'
                           : latestRep.failReason === 'rom_shortfall'
-                            ? 'text-amber-900'
-                            : 'text-rose-900'
+                            ? 'text-[#FCD34D]'
+                            : 'text-[#FDA4AF]'
                       }`}
                     >
                       {latestRep.passed ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
                       ) : (
-                        <XCircle className="w-5 h-5 text-rose-600" />
+                        <XCircle className="w-4 h-4 shrink-0" />
                       )}
                       Rep #{latestRep.repIndex}: {latestRep.feedbackTitleVi}
                     </span>
-                    <span className="text-xl font-black text-slate-900">
+                    <span className="text-xl font-extrabold tabular-nums text-white">
                       {latestRep.techScorePct}%
                     </span>
                   </div>
-                  <p className="text-xs text-slate-700 mt-1 leading-relaxed">
+                  <p className="text-xs text-[#CBD2E0] mt-1.5 leading-relaxed">
                     {latestRep.feedbackCueVi}
                   </p>
-                  <div className="grid grid-cols-3 gap-2 mt-2.5 pt-2 border-t border-black/10 text-[11px] font-bold text-slate-700">
+                  <div className="grid grid-cols-3 gap-2 mt-2.5 pt-2 border-t border-white/10 text-[11px] font-semibold text-[#9BA3B5]">
                     <div>
-                      Góc đỉnh: <span className="text-slate-950">{latestRep.peakAngleDeg}°</span> /{' '}
+                      Góc: <span className="text-white">{latestRep.peakAngleDeg}°</span>/
                       {latestRep.targetAngleDeg}°
                     </div>
                     <div>
-                      LSI bên lành: <span className="text-sky-700">{latestRep.lsiPct}%</span>
+                      LSI: <span className="text-[#8BB8FF]">{latestRep.lsiPct}%</span>
                     </div>
                     <div>
-                      MSE: <span className="text-slate-950">{latestRep.mse.toFixed(4)}</span>
+                      MSE: <span className="font-mono text-white">{latestRep.mse.toFixed(4)}</span>
                     </div>
                   </div>
                 </div>
 
-                {/* 3 Biomechanical Error Group Bars (Live Explainability!) */}
+                {/* 3 Explainable AI Error Group Bars */}
                 <div className="space-y-2">
-                  <span className="block text-[11px] font-bold uppercase text-slate-500">
-                    Phân rã sai số tái tạo theo vùng khớp (Explainable AI)
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#7C8496]">
+                    Phân rã 3 nhóm lỗi (Explainable AI)
                   </span>
                   {(
                     [
-                      ['trunk_lean', 'Trục thân mình (Nghiêng / Ngả lưng)', 'bg-amber-500'],
-                      ['joint_comp', 'Khớp lân cận (Vai / Khuỷu / Hông-Chậu)', 'bg-rose-500'],
-                      ['uncontrolled', 'Nhịp & Tốc độ (Quá nhanh / Giữ đỉnh)', 'bg-violet-500'],
+                      ['trunk_lean', 'Trục lưng (Nghiêng / Ngả)', 'bg-[#F59E0B]'],
+                      ['joint_comp', 'Khớp lân cận (Vai / Khuỷu / Chậu)', 'bg-[#FB7185]'],
+                      ['uncontrolled', 'Nhịp & Tốc độ (Vung nhanh / Giữ)', 'bg-[#A78BFA]'],
                     ] as const
                   ).map(([key, labelVi, barColor]) => {
                     const pct = latestRep.groupSharePct[key];
                     const isDom = !latestRep.passed && latestRep.dominantErrorGroup === key;
                     return (
-                      <div key={key} className="space-y-0.5">
+                      <div key={key} className="space-y-1">
                         <div className="flex justify-between text-xs">
-                          <span className={isDom ? 'font-extrabold text-rose-700' : 'font-semibold text-slate-700'}>
+                          <span
+                            className={
+                              isDom
+                                ? 'font-bold text-[#FDA4AF]'
+                                : 'font-medium text-[#A8B0C0]'
+                            }
+                          >
                             {isDom ? '⚠ ' : ''}
                             {labelVi}
                           </span>
-                          <span className="font-bold text-slate-600">{pct}%</span>
+                          <span className="font-mono font-bold text-[#D3D8E3]">{pct}%</span>
                         </div>
-                        <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-[#1E222D] overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${barColor}`}
                             style={{ width: `${Math.max(4, pct)}%` }}
@@ -1054,70 +1174,70 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-xs text-slate-600 text-center">
-                Bật camera và hoàn thành 1 lượt tập — mô hình <strong>MLP-AE</strong> sẽ chấm điểm
-                kỹ thuật (0–100%), đo sai số tái tạo MSE và tô đỏ trực tiếp khớp lệch nếu có.
+              <div className="p-4 rounded-xl bg-[#111318] border border-dashed border-[#2A303E] text-xs text-[#8890A1] text-center leading-relaxed">
+                Bấm <strong className="text-[#8BB8FF]">Bật Camera &amp; Tập AI</strong> và hoàn
+                thành 1 lượt tập — mô hình <strong className="text-white">MLP-AE</strong> sẽ chấm
+                điểm kỹ thuật (0–100%), đo MSE và tô đỏ trực tiếp khớp bị lệch.
               </div>
             )}
           </div>
 
-          {/* Exercise Pose Reference & Level Target Card */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-start gap-3.5">
+          {/* Exercise Pose Reference Card */}
+          <div className="obs-card rounded-2xl p-3.5 flex items-start gap-3.5">
             <img
               src={spec.guideImage}
               alt={`Minh họa ${spec.nameVi}`}
-              className="w-24 h-24 rounded-xl object-contain bg-slate-50 border border-slate-200 shrink-0"
+              className="w-20 h-20 rounded-xl object-cover bg-white/95 border border-[#2B303E] shrink-0"
             />
-            <div className="text-xs space-y-1">
-              <div className="font-extrabold text-slate-900">
+            <div className="text-xs space-y-1 min-w-0">
+              <div className="font-bold text-[#F3F5F8]">
                 {spec.code} — {spec.nameVi}
               </div>
-              <p className="text-sky-800 font-bold">
+              <p className="text-[#8BB8FF] font-semibold">
                 {isWeeklyAssessment
-                  ? `Đánh giá tuần: Mục tiêu ≥ ${targetAngleDeg}° • AI ≥ ${minTechScorePct}%`
-                  : `${REHAB_LEVELS[activeLevel].nameVi}: Mục tiêu ≥ ${targetAngleDeg}° • AI ≥ ${minTechScorePct}%`}
+                  ? `Đánh giá tuần: ≥ ${targetAngleDeg}° • AI ≥ ${minTechScorePct}%`
+                  : `${REHAB_LEVELS[activeLevel].nameVi}: ≥ ${targetAngleDeg}° • AI ≥ ${minTechScorePct}%`}
               </p>
-              <p className="text-slate-600 leading-snug">{spec.correctCueVi}</p>
-              <p className="text-slate-500">
-                <strong>Camera:</strong> {spec.cameraPlacementVi}
-              </p>
+              <p className="text-[#9BA3B5] leading-snug">{spec.correctCueVi}</p>
             </div>
           </div>
 
-          {/* Live Rep-by-Rep Log */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+          {/* Live Rep-by-Rep Dark Table */}
+          <div className="obs-card rounded-2xl p-4 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-extrabold text-slate-900">
-                Nhật ký từng lượt trong buổi ({sessionReps.length}/{targetReps})
+              <span className="font-bold text-[#F1F4F9]">
+                Nhật ký từng lượt ({sessionReps.length}/{targetReps})
               </span>
-              <span className="font-bold text-emerald-700">
-                Đạt {passedCount} • Sai {failedCount}
+              <span className="text-[#8B93A4]">
+                Đạt <strong className="text-[#6EE7B7]">{passedCount}</strong> • Sai{' '}
+                <strong className="text-[#FDA4AF]">{failedCount}</strong>
               </span>
             </div>
 
             {sessionReps.length === 0 ? (
-              <p className="text-xs text-slate-400">Chưa có lượt tập nào trong phiên hiện tại.</p>
+              <p className="text-xs text-[#676F80]">Chưa có lượt tập nào trong phiên này.</p>
             ) : (
-              <ul className="max-h-48 overflow-y-auto divide-y divide-slate-100 text-xs">
+              <ul className="max-h-48 overflow-y-auto divide-y divide-[#1F232D] text-xs">
                 {[...sessionReps].reverse().map((r) => (
                   <li key={r.repIndex} className="py-2 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className={`px-2 py-0.5 rounded-full font-extrabold text-[11px] shrink-0 ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold text-[10px] shrink-0 ${
                           r.passed
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-[#132C21] text-[#6EE7B7] border border-[#22513C]'
                             : r.failReason === 'rom_shortfall'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-rose-100 text-rose-800'
+                              ? 'bg-[#2C2011] text-[#FCD34D] border border-[#5B411B]'
+                              : 'bg-[#31151E] text-[#FDA4AF] border border-[#612336]'
                         }`}
                       >
-                        #{r.repIndex} {r.passed ? 'ĐẠT' : r.failReason === 'rom_shortfall' ? 'THIẾU GÓC' : 'SAI'}
+                        <span className="w-1.5 h-1.5 rounded-full bg-current" />#{r.repIndex}{' '}
+                        {r.passed ? 'Đạt' : r.failReason === 'rom_shortfall' ? 'Thiếu góc' : 'Sai'}
                       </span>
-                      <span className="truncate text-slate-700 font-medium">
-                        {r.passed ? `Góc ${r.peakAngleDeg}° • LSI ${r.lsiPct}%` : r.feedbackTitleVi}
+                      <span className="truncate text-[#C7CDD9]">
+                        {r.passed ? `${r.peakAngleDeg}° • LSI ${r.lsiPct}%` : r.feedbackTitleVi}
                       </span>
                     </div>
-                    <span className="font-extrabold text-slate-900 shrink-0">
+                    <span className="font-mono font-bold text-white shrink-0">
                       {r.techScorePct}%
                     </span>
                   </li>
@@ -1128,31 +1248,31 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
         </div>
       </div>
 
-      {/* Native <dialog> Post-Session Pain & Fatigue Check-in */}
+      {/* Native <dialog> Post-Session Pain & Fatigue Check-in (Obsidian Dark) */}
       <dialog
         ref={finishDialogRef}
         onCancel={(e) => {
           e.preventDefault();
           setShowFinishDialog(false);
         }}
-        className="m-auto w-[min(92vw,30rem)] rounded-2xl p-0 border border-slate-200 shadow-2xl backdrop:bg-slate-900/65 overscroll-contain"
+        className="m-auto w-[min(92vw,30rem)] rounded-2xl p-0 border border-[#2A303E] bg-[#13161D] text-[#EEF1F6] shadow-2xl backdrop:bg-black/75 overscroll-contain"
       >
-        <div className="p-6 space-y-5 bg-white text-slate-900">
+        <div className="p-6 space-y-5">
           <div>
-            <h2 className="text-lg font-extrabold">Hoàn tất buổi tập {spec.code}</h2>
-            <p className="text-xs text-slate-600 mt-1">
-              Đã ghi nhận <strong>{sessionReps.length} rep thật</strong> (Đạt{' '}
-              <strong className="text-emerald-700">{passedCount}</strong>, Sai{' '}
-              <strong className="text-rose-700">{failedCount}</strong>). Hãy chấm nhanh mức đau &
-              mệt để AI tính phác đồ an toàn cho ngày mai.
+            <h2 className="text-lg font-bold text-white">Hoàn tất buổi tập {spec.code}</h2>
+            <p className="text-xs text-[#9BA3B5] mt-1">
+              Đã ghi nhận <strong className="text-white">{sessionReps.length} rep thật</strong> (Đạt{' '}
+              <strong className="text-[#6EE7B7]">{passedCount}</strong>, Sai{' '}
+              <strong className="text-[#FDA4AF]">{failedCount}</strong>). Chấm nhanh mức đau &amp;
+              mệt để AI tính phác đồ Ngày {dailyRoadmap.dayNumber + 1}.
             </p>
           </div>
 
           <div className="space-y-4">
             <div>
-              <label htmlFor="pain-slider" className="flex justify-between text-xs font-bold mb-1">
-                <span>Mức độ đau khớp / cơ (0 = Không đau, 10 = Rất đau):</span>
-                <span className={painScore >= 7 ? 'text-rose-600 font-extrabold' : 'text-sky-700'}>
+              <label htmlFor="pain-slider" className="flex justify-between text-xs font-bold mb-1.5">
+                <span className="text-[#D3D8E3]">Mức độ đau khớp / cơ (0–10):</span>
+                <span className={painScore >= 7 ? 'text-[#FDA4AF]' : 'text-[#8BB8FF]'}>
                   {painScore} / 10
                 </span>
               </label>
@@ -1163,19 +1283,19 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 max={10}
                 value={painScore}
                 onChange={(e) => setPainScore(Number(e.target.value))}
-                className="w-full accent-sky-600"
+                className="w-full accent-[#7CA8FA]"
               />
               {painScore >= 7 && (
-                <p className="text-[11px] text-rose-700 font-semibold mt-1">
-                  ⚠ Đau ≥ 7/10: Hệ thống sẽ tự động hạ cấp an toàn và không giao tập bù.
+                <p className="text-[11px] text-[#FDA4AF] font-semibold mt-1">
+                  ⚠ Đau ≥ 7/10: Tự động hạ cấp bảo vệ khớp và không giao tập bù.
                 </p>
               )}
             </div>
 
             <div>
-              <label htmlFor="fatigue-slider" className="flex justify-between text-xs font-bold mb-1">
-                <span>Mức độ mệt mỏi (0 = Khỏe, 10 = Kiệt sức):</span>
-                <span className="text-sky-700">{fatigueScore} / 10</span>
+              <label htmlFor="fatigue-slider" className="flex justify-between text-xs font-bold mb-1.5">
+                <span className="text-[#D3D8E3]">Mức độ mệt mỏi (0–10):</span>
+                <span className="text-[#8BB8FF]">{fatigueScore} / 10</span>
               </label>
               <input
                 id="fatigue-slider"
@@ -1184,25 +1304,25 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 max={10}
                 value={fatigueScore}
                 onChange={(e) => setFatigueScore(Number(e.target.value))}
-                className="w-full accent-sky-600"
+                className="w-full accent-[#7CA8FA]"
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#222733]">
             <button
               type="button"
               onClick={() => setShowFinishDialog(false)}
-              className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-[#1A1E27] border border-[#2C3240] text-xs font-bold text-[#C7CDD9] hover:text-white cursor-pointer"
             >
               Tập tiếp
             </button>
             <button
               type="button"
               onClick={() => void handleSaveSession()}
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+              className="px-5 py-2 rounded-xl obs-btn-primary text-xs font-extrabold cursor-pointer"
             >
-              Lưu buổi tập & Cập nhật phác đồ
+              Lưu buổi &amp; Tick hoàn thành ✓
             </button>
           </div>
         </div>

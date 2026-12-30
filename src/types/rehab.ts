@@ -121,3 +121,17 @@ export interface DailyPlanItem {
   reasonBadgeVi: string;
   reasonDetailVi: string;
 }
+
+export interface DailyRoadmapRecord {
+  /** Calendar key YYYY-MM-DD (or simulated day key) */
+  dateKey: string;
+  /** Sequential rehab training day (Ngày 1, Ngày 2, ...) */
+  dayNumber: number;
+  /** Focus theme for this day's session */
+  focusLabelVi: string;
+  /** Frozen 5-exercise target roadmap for the day */
+  items: DailyPlanItem[];
+  /** Exercises completed at least once during this day's roadmap */
+  completedExerciseIds: ExerciseId[];
+  createdAtISO: string;
+}

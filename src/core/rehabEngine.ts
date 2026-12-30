@@ -15,6 +15,7 @@ import { EXERCISE_LIST, EXERCISE_SPECS } from './exercises';
 import type { ExerciseId, RepSummaryMeta } from '../types/dataset';
 import type {
   DailyPlanItem,
+  DailyRoadmapRecord,
   EvaluatedRepRecord,
   ExerciseProgressState,
   PatientProfile,
@@ -372,11 +373,12 @@ export function applySessionToProgress(params: {
  * Generates Today's Safe Adaptive Rehab Prescription (max 5 exercises, ~15–20 min):
  * Priority 1: Remedial retry exercises from yesterday (<60% pass rate)
  * Priority 2: Up to 1 auto-prescribed supplementary exercise
- * Priority 3: Standard exercises sorted by least recently practiced
+ * Priority 3: Standard exercises sorted by least recently practiced (+ day-focus tie-breaker)
  */
 export function buildTodayPlan(
   profile: PatientProfile,
-  states: Record<ExerciseId, ExerciseProgressState>
+  states: Record<ExerciseId, ExerciseProgressState>,
+  preferredCategory?: 'upper' | 'lower'
 ): DailyPlanItem[] {
   const plan: DailyPlanItem[] = [];
   const added = new Set<ExerciseId>();
@@ -453,7 +455,14 @@ export function buildTodayPlan(
   const remaining = EXERCISE_LIST.filter((ex) => !added.has(ex.id)).sort((a, b) => {
     const ta = states[a.id].lastPracticedISO ?? '';
     const tb = states[b.id].lastPracticedISO ?? '';
-    return ta.localeCompare(tb);
+    const cmpTime = ta.localeCompare(tb);
+    if (cmpTime !== 0) return cmpTime;
+    if (preferredCategory) {
+      const aPref = a.category === preferredCategory ? 0 : 1;
+      const bPref = b.category === preferredCategory ? 0 : 1;
+      if (aPref !== bPref) return aPref - bPref;
+    }
+    return a.index - b.index;
   });
 
   for (const ex of remaining) {
@@ -472,6 +481,52 @@ export function buildTodayPlan(
   }
 
   return plan;
+}
+
+/** Local calendar date key YYYY-MM-DD */
+export function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Creates a structured daily training roadmap (Ngày 1, Ngày 2, ...) locked for the current day */
+export function createDailyRoadmap(params: {
+  dateKey: string;
+  dayNumber: number;
+  profile: PatientProfile;
+  states: Record<ExerciseId, ExerciseProgressState>;
+}): DailyRoadmapRecord {
+  const { dateKey, dayNumber, profile, states } = params;
+  const isWeeklyMilestone = dayNumber % 7 === 0;
+  const preferredCategory: 'upper' | 'lower' = dayNumber % 2 === 1 ? 'upper' : 'lower';
+  const focusLabelVi = isWeeklyMilestone
+    ? `Ngày ${dayNumber} • Đánh giá tuần & Tổng hợp 5xSTS`
+    : preferredCategory === 'upper'
+      ? `Ngày ${dayNumber} • Ưu tiên Chi trên & Cốt lõi`
+      : `Ngày ${dayNumber} • Ưu tiên Chi dưới & Thăng bằng`;
+
+  return {
+    dateKey,
+    dayNumber,
+    focusLabelVi,
+    items: buildTodayPlan(profile, states, preferredCategory),
+    completedExerciseIds: [],
+    createdAtISO: new Date().toISOString(),
+  };
+}
+
+/** Pure helper returning updated roadmap with exercise marked completed for today */
+export function markExerciseCompletedInRoadmap(
+  roadmap: DailyRoadmapRecord,
+  exerciseId: ExerciseId
+): DailyRoadmapRecord {
+  if (roadmap.completedExerciseIds.includes(exerciseId)) return roadmap;
+  return {
+    ...roadmap,
+    completedExerciseIds: [...roadmap.completedExerciseIds, exerciseId],
+  };
 }
 
 /** Builds a finalized RehabSessionRecord ready to persist in IndexedDB */

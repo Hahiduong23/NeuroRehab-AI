@@ -3,9 +3,11 @@ import {
   applySessionToProgress,
   buildTodayPlan,
   computeLevelTargetDeg,
+  createDailyRoadmap,
   createDefaultExerciseStates,
   createDefaultProfile,
   evaluateRepForLevel,
+  markExerciseCompletedInRoadmap,
   MAX_EXERCISES_PER_SESSION,
 } from '../rehabEngine';
 import type { AutoencoderEvaluation } from '../../ai/autoencoderEngine';
@@ -134,5 +136,56 @@ describe('Adaptive 4-Level Rehab Progression & Remedial Plan Engine', () => {
     expect(res.nextState.currentLevel).toBe(2);
     expect(res.levelTransition).toBe('down');
     expect(res.nextState.pendingCarryOverReps).toBe(0);
+  });
+
+  it('locks a 5-exercise daily roadmap, ticks completed exercises, and carries remedial retries to Day 2', () => {
+    const profile = createDefaultProfile();
+    const states = createDefaultExerciseStates();
+
+    const day1 = createDailyRoadmap({
+      dateKey: '2026-12-30',
+      dayNumber: 1,
+      profile,
+      states,
+    });
+    expect(day1.items.length).toBe(MAX_EXERCISES_PER_SESSION);
+    expect(day1.completedExerciseIds).toEqual([]);
+    expect(day1.focusLabelVi).toContain('Ngày 1');
+
+    const day1After = markExerciseCompletedInRoadmap(day1, 'UE-01');
+    expect(day1After.completedExerciseIds).toEqual(['UE-01']);
+
+    // Simulate failed UE-01 session -> Day 2 must pin UE-01 remedial + UE-03 supplementary
+    const failedReps = Array.from({ length: 5 }, (_, i) =>
+      evaluateRepForLevel({
+        repIndex: i + 1,
+        exerciseId: 'UE-01',
+        level: 1,
+        healthyBaselineDeg: 150,
+        summary: makeRepSummary(80),
+        ae: makeAeEval(i < 1 ? 82 : 40, 'joint_comp'),
+      })
+    );
+    const prog = applySessionToProgress({
+      prevState: states['UE-01'],
+      reps: failedReps,
+      painScore: 1,
+      fatigueScore: 2,
+      isWeeklyAssessment: false,
+    });
+    states['UE-01'] = prog.nextState;
+
+    const day2 = createDailyRoadmap({
+      dateKey: '2026-12-31',
+      dayNumber: 2,
+      profile,
+      states,
+    });
+    expect(day2.dayNumber).toBe(2);
+    expect(day2.items[0].exerciseId).toBe('UE-01');
+    expect(day2.items[0].reason).toBe('remedial');
+    expect(day2.items[0].carryOverReps).toBe(4);
+    expect(day2.items[1].exerciseId).toBe('UE-03');
+    expect(day2.items[1].reason).toBe('supplementary');
   });
 });

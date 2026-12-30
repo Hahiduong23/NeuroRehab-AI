@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v3 — Network-First for App Shell & Weights, Cache-First for MediaPipe WASM/Models */
-const CACHE_NAME = 'neurorehab-ai-v3';
+/* NeuroRehab AI Service Worker v4 — Obsidian UI + Daily Roadmap Release */
+const CACHE_NAME = 'neurorehab-ai-v4';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

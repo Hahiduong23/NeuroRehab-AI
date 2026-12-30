@@ -1,7 +1,6 @@
 /**
- * Patient Profile & Live 3-Rep Healthy-Side Baseline Calibration View (Phase 3).
- * Lets the user configure affected side & measure their own healthy limb over 3 reps
- * via Webcam so LSI (%) and 4-Level Target ROMs are 100% personalized.
+ * Patient Profile & Live 3-Rep Healthy-Side Baseline Calibration View (Obsidian Dark UI).
+ * Personalizes 100% healthy ROM baselines per patient using Webcam or AAOS defaults.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -327,7 +326,7 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
                   onProfileUpdated(updated);
                 });
                 setCalSuccessMsg(
-                  `Đã đo xong 3 lượt bên lành cho ${targetEx} (${nextPeaks.join('°, ')}°) → Lưu mốc 100% cá nhân = ${avgPeak}°!`
+                  `Đã đo xong 3 lượt bên lành cho ${targetEx} (${nextPeaks.join('°, ')}°) → Mốc 100% cá nhân = ${avgPeak}°!`
                 );
                 voiceRef.current.speak(
                   `Hoàn tất đo mốc bên lành, góc chuẩn cá nhân là ${avgPeak} độ`,
@@ -357,29 +356,38 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
 
   const handleResetAllProgress = async () => {
     const confirmed = window.confirm(
-      `Bạn chắc chắn muốn xóa toàn bộ ${sessionCount} buổi tập phục hồi & đặt lại 6 bài tập về Cấp 1?\n(Bộ dữ liệu Thu Data huấn luyện AI ở tab 4 vẫn được giữ nguyên 100%.)`
+      `Bạn chắc chắn muốn xóa toàn bộ ${sessionCount} buổi tập phục hồi, đặt lại về Ngày 1 & Cấp 1?\n(Bộ dữ liệu Thu Data huấn luyện AI ở tab 4 vẫn được giữ nguyên 100%.)`
     );
     if (!confirmed) return;
     await resetAllRehabProgress();
     await onProgressReset();
-    setSaveNotice('Đã đặt lại tiến độ phục hồi về trạng thái ban đầu (Cấp 1).');
+    setSaveNotice('Đã đặt lại tiến độ phục hồi về Ngày 1 & Cấp 1.');
     window.setTimeout(() => setSaveNotice(''), 4000);
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Page Title */}
+      <div>
+        <h2 className="text-2xl font-bold tracking-tight text-[#F5F7FB]">
+          Hồ Sơ &amp; Cá Nhân Hóa Bên Lành
+        </h2>
+        <p className="text-xs sm:text-sm text-[#8B93A4] mt-0.5">
+          Thiết lập góc 100% theo thể trạng từng người bằng Webcam bên lành — nếu chưa đo, hệ thống
+          tự dùng chuẩn y khoa AAOS.
+        </p>
+      </div>
+
       {/* Section A: Patient Profile Form */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+      <section className="obs-card rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-4">
-          <UserCheck className="w-5 h-5 text-sky-600" aria-hidden="true" />
-          <h2 className="text-lg font-black text-slate-900">
-            Hồ Sơ Người Tập & Cấu Hình Bên Cần Phục Hồi
-          </h2>
+          <UserCheck className="w-4 h-4 text-[#7CA8FA]" aria-hidden="true" />
+          <h3 className="text-sm font-bold text-[#F3F5F8]">Thông Tin Người Tập &amp; Bên Cần Phục Hồi</h3>
         </div>
 
-        <form onSubmit={handleSaveBasicProfile} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+        <form onSubmit={handleSaveBasicProfile} className="grid grid-cols-1 md:grid-cols-4 gap-3.5 items-end">
           <div>
-            <label htmlFor="patient-name" className="block text-xs font-bold text-slate-700 mb-1">
+            <label htmlFor="patient-name" className="block text-xs font-semibold text-[#9BA3B5] mb-1.5">
               Họ và tên người tập
             </label>
             <input
@@ -387,12 +395,12 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
               type="text"
               value={patientName}
               onChange={(e) => setPatientName(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900"
+              className="w-full obs-input px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold"
             />
           </div>
 
           <div>
-            <label htmlFor="patient-code" className="block text-xs font-bold text-slate-700 mb-1">
+            <label htmlFor="patient-code" className="block text-xs font-semibold text-[#9BA3B5] mb-1.5">
               Mã hồ sơ
             </label>
             <input
@@ -400,19 +408,19 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
               type="text"
               value={patientCode}
               onChange={(e) => setPatientCode(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono font-bold text-slate-900 uppercase"
+              className="w-full obs-input px-3 py-2 rounded-xl text-xs sm:text-sm font-mono font-bold uppercase"
             />
           </div>
 
           <div>
-            <label htmlFor="affected-side" className="block text-xs font-bold text-slate-700 mb-1">
+            <label htmlFor="affected-side" className="block text-xs font-semibold text-[#9BA3B5] mb-1.5">
               Bên yếu / cần phục hồi
             </label>
             <select
               id="affected-side"
               value={affectedSide}
               onChange={(e) => setAffectedSide(e.target.value as ActiveSide)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 bg-white"
+              className="w-full obs-input px-3 py-2 rounded-xl text-xs sm:text-sm font-bold"
             >
               <option value="right">Bên Phải (Đo mốc bằng Bên Trái)</option>
               <option value="left">Bên Trái (Đo mốc bằng Bên Phải)</option>
@@ -421,7 +429,7 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl obs-btn-primary text-xs sm:text-sm font-bold cursor-pointer"
           >
             <Save className="w-4 h-4" aria-hidden="true" />
             Lưu hồ sơ
@@ -431,7 +439,7 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
         {saveNotice && (
           <div
             role="status"
-            className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-800 flex items-center gap-2"
+            className="mt-3 rounded-xl bg-[#10251C] border border-[#22513C] px-3.5 py-2 text-xs font-semibold text-[#6EE7B7] flex items-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{saveNotice}</span>
@@ -439,20 +447,21 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
         )}
       </section>
 
-      {/* Section B: Live 3-Rep Healthy-Side Calibrator */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-sky-600" aria-hidden="true" />
-                Đo Mốc 100% Bên Lành Trực Tiếp (3 Lượt)
-              </h3>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Hệ thống sẽ đo <strong>Bên {healthySide === 'left' ? 'Trái' : 'Phải'} (bên lành)</strong>{' '}
-                trong 3 lượt thoải mái nhất để cá nhân hóa mốc 100% LSI cho bạn.
-              </p>
-            </div>
+      {/* Section B: Live 3-Rep Healthy-Side Calibrator & Baseline Table */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="xl:col-span-6 obs-card rounded-2xl p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-bold text-[#F3F5F8] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#7CA8FA]" aria-hidden="true" />
+              Đo Mốc 100% Bên Lành Bằng Webcam (3 Lượt)
+            </h3>
+            <p className="text-xs text-[#8B93A4] mt-1">
+              Hệ thống tự đo{' '}
+              <strong className="text-[#8BB8FF]">
+                Bên {healthySide === 'left' ? 'Trái' : 'Phải'} (bên lành)
+              </strong>{' '}
+              trong 3 lượt thoải mái để cá nhân hóa mốc 100% LSI cho bạn.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -465,11 +474,11 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
                 setRecordedPeaks([]);
                 setCalSuccessMsg('');
               }}
-              className="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900 disabled:opacity-50"
+              className="flex-1 min-w-[210px] obs-input px-3 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
             >
               {EXERCISE_LIST.map((ex) => (
                 <option key={ex.id} value={ex.id}>
-                  {ex.code} — {ex.nameVi} (hiện tại: {profile.healthyBaselineDeg[ex.id]}°)
+                  {ex.code} — {ex.nameVi} ({profile.healthyBaselineDeg[ex.id]}°)
                 </option>
               ))}
             </select>
@@ -477,8 +486,8 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
             {stage === 'STOPPED' ? (
               <button
                 type="button"
-                onClick={startHealthyCalibration}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow"
+                onClick={() => void startHealthyCalibration()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl obs-btn-primary text-xs font-extrabold cursor-pointer"
               >
                 <Camera className="w-4 h-4" aria-hidden="true" />
                 Bật Webcam Đo 3 Lượt
@@ -487,7 +496,7 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
               <button
                 type="button"
                 onClick={stopCalCamera}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer shadow"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#341620] border border-[#722A3F] text-[#FDA4AF] text-xs font-extrabold cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5" aria-hidden="true" />
                 Dừng đo
@@ -496,13 +505,13 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
           </div>
 
           {calError && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-800">
+            <div className="rounded-xl bg-[#2E131B] border border-[#6E273B] px-3 py-2 text-xs font-semibold text-[#FECDD3]">
               {calError}
             </div>
           )}
 
           {calSuccessMsg && (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2">
+            <div className="rounded-xl bg-[#10251C] border border-[#22513C] px-3 py-2.5 text-xs font-semibold text-[#6EE7B7] flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{calSuccessMsg}</span>
             </div>
@@ -540,41 +549,40 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9BA3B5] bg-[#111318] rounded-xl px-3.5 py-2.5 border border-[#1E222C]">
             <span>
-              Các góc đỉnh đã ghi ({recordedPeaks.length}/{TARGET_BASELINE_REPS}):{' '}
-              <strong className="text-slate-900">
+              Góc đỉnh đã ghi ({recordedPeaks.length}/{TARGET_BASELINE_REPS}):{' '}
+              <strong className="text-white font-mono">
                 {recordedPeaks.length ? recordedPeaks.map((d) => `${d}°`).join(' • ') : 'Chưa có'}
               </strong>
             </span>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-[11px] text-[#788092]">
               {EXERCISE_SPECS[calExerciseId].startPostureVi}
             </span>
           </div>
         </div>
 
         {/* Baseline & 4-Level Target Table */}
-        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+        <div className="xl:col-span-6 obs-card rounded-2xl p-5 flex flex-col justify-between">
           <div>
-            <h3 className="text-base font-extrabold text-slate-900 mb-1">
-              Bảng Mốc 100% Cá Nhân & Mục Tiêu 4 Cấp Độ
+            <h3 className="text-sm font-bold text-[#F3F5F8] mb-1">
+              Bảng Mốc 100% Cá Nhân &amp; Mục Tiêu 4 Cấp Độ
             </h3>
-            <p className="text-xs text-slate-600 mb-4">
-              Khi cập nhật mốc 100% bên lành, góc mục tiêu từ Cấp 1 đến Cấp 4 sẽ tự động tính lại
-              theo đúng tỷ lệ giải phẫu của riêng bạn.
+            <p className="text-xs text-[#8B93A4] mb-4">
+              Cập nhật mốc 100% (đo webcam hoặc nhập tay) sẽ tự tính lại mục tiêu góc Cấp 1 → Cấp 4.
             </p>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 text-[11px]">
+                  <tr className="border-b border-[#1F232D] text-[#7C8496] text-[11px]">
                     <th className="py-2 pr-2">Động tác</th>
                     <th className="py-2 px-2">Mốc 100% (°)</th>
                     <th className="py-2 px-2">C1 → C4 (°)</th>
-                    <th className="py-2 pl-2 text-right">Khôi phục</th>
+                    <th className="py-2 pl-2 text-right">AAOS</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[#1D202A]">
                   {EXERCISE_LIST.map((ex) => {
                     const deg = profile.healthyBaselineDeg[ex.id];
                     const isMeasured = profile.baselineSource[ex.id] === 'webcam_healthy';
@@ -586,8 +594,8 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
                     return (
                       <tr key={ex.id}>
                         <td className="py-2.5 pr-2">
-                          <div className="font-extrabold text-slate-900">{ex.code}</div>
-                          <div className="text-[11px] text-slate-500">{ex.nameVi}</div>
+                          <div className="font-bold text-[#F1F4F9]">{ex.code}</div>
+                          <div className="text-[11px] text-[#788092]">{ex.nameVi}</div>
                         </td>
                         <td className="py-2.5 px-2">
                           <div className="flex items-center gap-1.5">
@@ -600,20 +608,20 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
                               onChange={(e) =>
                                 void handleManualBaselineChange(ex.id, Number(e.target.value))
                               }
-                              className="w-16 px-2 py-1 rounded-lg border border-slate-300 font-bold text-slate-900"
+                              className="w-16 obs-input px-2 py-1 rounded-lg font-mono font-bold text-white"
                             />
                             <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                                 isMeasured
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-slate-100 text-slate-600'
+                                  ? 'bg-[#122B20] text-[#6EE7B7] border border-[#22523D]'
+                                  : 'bg-[#1B1F2A] text-[#9BA3B5] border border-[#2C3242]'
                               }`}
                             >
                               {isMeasured ? 'Cá nhân' : 'AAOS'}
                             </span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-2 font-mono text-[11px] text-slate-700">
+                        <td className="py-2.5 px-2 font-mono text-[11px] text-[#B8C0D0]">
                           {c1}° → {c2}° → {c3}° → {c4}°
                         </td>
                         <td className="py-2.5 pl-2 text-right">
@@ -621,7 +629,7 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
                             type="button"
                             onClick={() => void handleResetBaselineToDefault(ex.id)}
                             title="Khôi phục chuẩn AAOS mặc định"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            className="p-1.5 rounded-lg text-[#788092] hover:text-white hover:bg-white/[0.06] cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
@@ -635,18 +643,19 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
           </div>
 
           {/* Section C: Safe Clinical Reset */}
-          <div className="mt-5 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-2 text-xs text-slate-600 max-w-sm">
-              <ShieldAlert className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="mt-5 pt-4 border-t border-[#1F232D] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2 text-xs text-[#8B93A4] max-w-sm">
+              <ShieldAlert className="w-4 h-4 text-[#FB7185] shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                Đặt lại tiến độ chỉ xóa nhật ký phục hồi (<strong>{sessionCount} buổi</strong>) và
-                đưa 6 bài về Cấp 1 — <strong>không ảnh hưởng</strong> bộ Data thu ở tab Thu Data.
+                Đặt lại tiến độ chỉ xóa nhật ký phục hồi (
+                <strong className="text-white">{sessionCount} buổi</strong>) &amp; đưa về Ngày 1,
+                Cấp 1 — <strong className="text-[#6EE7B7]">giữ nguyên</strong> bộ Data ở Tab 4.
               </span>
             </div>
             <button
               type="button"
-              onClick={handleResetAllProgress}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-extrabold cursor-pointer"
+              onClick={() => void handleResetAllProgress()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2E131B] hover:bg-[#3F1925] border border-[#6E273B] text-[#FDA4AF] text-xs font-bold cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               Đặt lại tiến độ tập
