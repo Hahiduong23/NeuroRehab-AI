@@ -19,21 +19,21 @@ import { PatientProfileView } from './components/rehab/PatientProfileView';
 import { RecoveryDashboardView } from './components/rehab/RecoveryDashboardView';
 import { RehabTrainerStudio } from './components/rehab/RehabTrainerStudio';
 import {
-  createDailyRoadmap,
   createDefaultExerciseStates,
   createDefaultProfile,
+  createTrainingShift,
   getLocalDateKey,
 } from './core/rehabEngine';
 import { getAllSamples } from './storage/datasetDb';
 import {
-  advanceToNextTrainingDay,
+  createNextShiftForToday,
   deleteRehabSession,
   loadAllRehabSessions,
+  loadAllTrainingShifts,
   loadExerciseStates,
-  loadOrCreateActiveRoadmap,
+  loadOrCreateTodayShifts,
   loadPatientProfile,
-  markRoadmapExerciseDone,
-  resetRoadmapToRealToday,
+  markShiftExerciseDone,
 } from './storage/rehabDb';
 import type {
   AmplitudeLevel,
@@ -43,10 +43,10 @@ import type {
   SampleLabel,
 } from './types/dataset';
 import type {
-  DailyRoadmapRecord,
   ExerciseProgressState,
   PatientProfile,
   RehabSessionRecord,
+  TrainingShiftRecord,
 } from './types/rehab';
 
 type MainTabId = 'rehab' | 'dashboard' | 'profile' | 'research';
@@ -69,14 +69,16 @@ export const App: React.FC = () => {
     () => createDefaultExerciseStates()
   );
   const [rehabSessions, setRehabSessions] = useState<RehabSessionRecord[]>([]);
-  const [dailyRoadmap, setDailyRoadmap] = useState<DailyRoadmapRecord>(() =>
-    createDailyRoadmap({
+  const [todayShifts, setTodayShifts] = useState<TrainingShiftRecord[]>(() => [
+    createTrainingShift({
       dateKey: getLocalDateKey(),
-      dayNumber: 1,
+      caNumber: 1,
       profile: createDefaultProfile(),
       states: createDefaultExerciseStates(),
-    })
-  );
+    }),
+  ]);
+  const [allShifts, setAllShifts] = useState<TrainingShiftRecord[]>([]);
+  const [activeShiftId, setActiveShiftId] = useState<string>(() => `${getLocalDateKey()}#ca-1`);
   const [selectedRehabExercise, setSelectedRehabExercise] = useState<ExerciseId>('UE-01');
   const [isWeeklyAssessment, setIsWeeklyAssessment] = useState<boolean>(false);
 
@@ -103,18 +105,25 @@ export const App: React.FC = () => {
       loadExerciseStates(),
       loadAllRehabSessions(),
     ]);
-    const roadmap = await loadOrCreateActiveRoadmap(prof, states, sessions);
+    const shiftsToday = await loadOrCreateTodayShifts(prof, states, sessions);
+    const everyShift = await loadAllTrainingShifts();
     setProfile(prof);
     setExerciseStates(states);
     setRehabSessions(sessions);
-    setDailyRoadmap(roadmap);
+    setTodayShifts(shiftsToday);
+    setAllShifts(everyShift);
 
-    const firstUndone = roadmap.items.find(
-      (it) => !roadmap.completedExerciseIds.includes(it.exerciseId)
+    const latestShift = shiftsToday[shiftsToday.length - 1];
+    setActiveShiftId((prev) =>
+      shiftsToday.some((s) => s.shiftId === prev) ? prev : latestShift.shiftId
+    );
+
+    const firstUndone = latestShift.items.find(
+      (it) => !latestShift.completedExerciseIds.includes(it.exerciseId)
     );
     if (firstUndone) {
       setSelectedRehabExercise((prev) =>
-        roadmap.items.some((i) => i.exerciseId === prev) ? prev : firstUndone.exerciseId
+        latestShift.items.some((i) => i.exerciseId === prev) ? prev : firstUndone.exerciseId
       );
     }
   }, []);
@@ -163,33 +172,40 @@ export const App: React.FC = () => {
     setShowPrivacyModal(false);
   };
 
+  const activeShift = useMemo(
+    () => todayShifts.find((s) => s.shiftId === activeShiftId) ?? todayShifts[todayShifts.length - 1],
+    [todayShifts, activeShiftId]
+  );
+
   const handleSessionCompleted = async (session: RehabSessionRecord) => {
-    if (!session.isWeeklyAssessment) {
-      await markRoadmapExerciseDone(dailyRoadmap.dateKey, session.exerciseId);
+    if (!session.isWeeklyAssessment && activeShift) {
+      await markShiftExerciseDone(activeShift.shiftId, session.exerciseId);
     }
     await loadClinicalData();
   };
 
-  const isViewingTomorrowPreview = dailyRoadmap.dateKey > getLocalDateKey();
-
-  const handleAdvanceNextDay = async () => {
-    const nextMap = await advanceToNextTrainingDay(profile, exerciseStates, rehabSessions);
-    setDailyRoadmap(nextMap);
+  const handleStartNewShift = async () => {
+    const created = await createNextShiftForToday(profile, exerciseStates);
+    const updatedAll = await loadAllTrainingShifts();
+    setTodayShifts((prev) => [...prev, created]);
+    setAllShifts(updatedAll);
+    setActiveShiftId(created.shiftId);
     setIsWeeklyAssessment(false);
-    if (nextMap.items[0]) {
-      setSelectedRehabExercise(nextMap.items[0].exerciseId);
+    if (created.items[0]) {
+      setSelectedRehabExercise(created.items[0].exerciseId);
     }
     setActiveTab('rehab');
   };
 
-  const handleReturnToToday = async () => {
-    const todayMap = await resetRoadmapToRealToday(profile, exerciseStates, rehabSessions);
-    setDailyRoadmap(todayMap);
-    setIsWeeklyAssessment(false);
-    if (todayMap.items[0]) {
-      setSelectedRehabExercise(todayMap.items[0].exerciseId);
+  const handleSelectShift = (shiftId: string) => {
+    setActiveShiftId(shiftId);
+    const found = todayShifts.find((s) => s.shiftId === shiftId);
+    if (found) {
+      const nextUndone =
+        found.items.find((it) => !found.completedExerciseIds.includes(it.exerciseId)) ??
+        found.items[0];
+      if (nextUndone) setSelectedRehabExercise(nextUndone.exerciseId);
     }
-    setActiveTab('rehab');
   };
 
   const handleDeleteSession = async (id: number) => {
@@ -500,7 +516,7 @@ export const App: React.FC = () => {
                   {profile.patientName}
                 </div>
                 <div className="text-[10px] text-[#7E8799]">
-                  Ngày {dailyRoadmap.dayNumber} · {profile.patientCode}
+                  Ca {activeShift.caNumber} · {profile.patientCode}
                 </div>
               </div>
             </button>
@@ -516,14 +532,14 @@ export const App: React.FC = () => {
             <RehabTrainerStudio
               profile={profile}
               exerciseStates={exerciseStates}
-              dailyRoadmap={dailyRoadmap}
-              isViewingTomorrow={isViewingTomorrowPreview}
+              todayShifts={todayShifts}
+              activeShift={activeShift}
+              onSelectShift={handleSelectShift}
+              onStartNewShift={handleStartNewShift}
               selectedExerciseId={selectedRehabExercise}
               onSelectExercise={setSelectedRehabExercise}
               isWeeklyAssessment={isWeeklyAssessment}
               onToggleWeeklyAssessment={setIsWeeklyAssessment}
-              onAdvanceNextDay={handleAdvanceNextDay}
-              onReturnToToday={handleReturnToToday}
               onSessionCompleted={handleSessionCompleted}
               onNavigateDashboard={() => setActiveTab('dashboard')}
             />
@@ -534,7 +550,8 @@ export const App: React.FC = () => {
               profile={profile}
               exerciseStates={exerciseStates}
               sessions={rehabSessions}
-              dailyRoadmap={dailyRoadmap}
+              allShifts={allShifts}
+              activeShift={activeShift}
               onDeleteSession={handleDeleteSession}
               onJumpToExercise={handleJumpToExercise}
             />

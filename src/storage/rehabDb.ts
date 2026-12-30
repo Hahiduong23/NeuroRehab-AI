@@ -1,16 +1,16 @@
 /**
  * 100% Real-Data Clinical Persistence Layer (IndexedDB via Dexie.js).
  * Completely isolated from the Phase 1 dataset collector database (NeuroRehabDataset_v2).
- * NEVER pre-seeds fake sessions — every record comes from real webcam repetitions.
+ * Supports multiple Ca tập (Training Shifts: Ca 1, Ca 2, ...) inside each real calendar date.
  */
 
 import Dexie, { type Table } from 'dexie';
 import {
-  createDailyRoadmap,
   createDefaultExerciseStates,
   createDefaultProfile,
+  createTrainingShift,
   getLocalDateKey,
-  markExerciseCompletedInRoadmap,
+  markExerciseCompletedInShift,
 } from '../core/rehabEngine';
 import type { ExerciseId } from '../types/dataset';
 import type {
@@ -18,6 +18,7 @@ import type {
   ExerciseProgressState,
   PatientProfile,
   RehabSessionRecord,
+  TrainingShiftRecord,
 } from '../types/rehab';
 
 class RehabClinicalDB extends Dexie {
@@ -25,6 +26,7 @@ class RehabClinicalDB extends Dexie {
   exerciseStates!: Table<ExerciseProgressState, ExerciseId>;
   sessions!: Table<RehabSessionRecord, number>;
   dailyPlans!: Table<DailyRoadmapRecord, string>;
+  trainingShifts!: Table<TrainingShiftRecord, string>;
 
   constructor() {
     super('NeuroRehabClinical_v3');
@@ -38,6 +40,13 @@ class RehabClinicalDB extends Dexie {
       exerciseStates: 'exerciseId',
       sessions: '++id, &sessionUuid, dateKey, exerciseId, completedAtISO, isWeeklyAssessment',
       dailyPlans: 'dateKey, dayNumber, createdAtISO',
+    });
+    this.version(3).stores({
+      profile: 'id',
+      exerciseStates: 'exerciseId',
+      sessions: '++id, &sessionUuid, dateKey, shiftId, exerciseId, completedAtISO, isWeeklyAssessment',
+      dailyPlans: 'dateKey, dayNumber, createdAtISO',
+      trainingShifts: 'shiftId, dateKey, caNumber, createdAtISO',
     });
   }
 }
@@ -92,142 +101,109 @@ export async function deleteRehabSession(id: number): Promise<void> {
   await rehabDb.sessions.delete(id);
 }
 
+export async function loadAllTrainingShifts(): Promise<TrainingShiftRecord[]> {
+  return rehabDb.trainingShifts.orderBy('createdAtISO').toArray();
+}
+
 /**
- * Loads today's active roadmap (auto-healing any empty future simulated days so the user
- * never gets stuck on "Ngày 75", while preserving 100% of real sessions & progress).
+ * Loads all Ca tập (Training Shifts) for TODAY's real calendar date, creating Ca 1 if none exist
+ * and automatically syncing any real sessions recorded today into their matching Ca!
  */
-export async function loadOrCreateActiveRoadmap(
+export async function loadOrCreateTodayShifts(
   profile: PatientProfile,
   states: Record<ExerciseId, ExerciseProgressState>,
-  sessions: RehabSessionRecord[] = []
-): Promise<DailyRoadmapRecord> {
+  sessions: RehabSessionRecord[]
+): Promise<TrainingShiftRecord[]> {
   const todayKey = getLocalDateKey();
-  const all = await rehabDb.dailyPlans.orderBy('dayNumber').toArray();
+  const existingToday = (
+    await rehabDb.trainingShifts.where('dateKey').equals(todayKey).toArray()
+  ).sort((a, b) => a.caNumber - b.caNumber);
 
-  // Auto-clean bloated future simulated days (> todayKey) that have zero completed work
-  // or excessive jump (> 2 days into the future) so users can never stay trapped at Day 75
-  const bloatedFuture = all.filter(
-    (p) => p.dateKey > todayKey && (p.completedExerciseIds.length === 0 || p.dayNumber > 3)
-  );
-  if (bloatedFuture.length > 0) {
-    await rehabDb.dailyPlans.bulkDelete(bloatedFuture.map((p) => p.dateKey));
-  }
-
-  const remaining = await rehabDb.dailyPlans.orderBy('dayNumber').toArray();
-  const latest = remaining[remaining.length - 1];
-
-  // Collect exercises that genuinely have a real session recorded today
-  const todayDoneFromSessions = Array.from(
+  // Sync checkmarks for Ca 1 from legacy/today sessions that don't yet have an explicit shiftId
+  const legacyTodayDone = Array.from(
     new Set(
       sessions
-        .filter((s) => s.dateKey === todayKey && !s.isWeeklyAssessment)
+        .filter(
+          (s) =>
+            getLocalDateKey(new Date(s.completedAtISO)) === todayKey &&
+            !s.isWeeklyAssessment &&
+            (!s.caNumber || s.caNumber === 1)
+        )
         .map((s) => s.exerciseId)
     )
   );
 
-  // If latest roadmap is today (or a single valid simulated next-day preview with work), sync checkmarks
-  if (latest && latest.dateKey === todayKey) {
-    const mergedDone = Array.from(
-      new Set([...latest.completedExerciseIds, ...todayDoneFromSessions])
-    );
-    if (mergedDone.length !== latest.completedExerciseIds.length) {
-      const synced = { ...latest, completedExerciseIds: mergedDone };
-      await rehabDb.dailyPlans.put(synced);
-      return synced;
+  if (existingToday.length === 0) {
+    // Migrate today's previous dailyPlan items if present so user's current list stays continuous
+    const legacyPlan = await rehabDb.dailyPlans.get(todayKey);
+    const ca1 = createTrainingShift({
+      dateKey: todayKey,
+      caNumber: 1,
+      profile,
+      states,
+    });
+    if (legacyPlan && legacyPlan.items.length > 0) {
+      ca1.items = legacyPlan.items;
     }
-    return latest;
+    ca1.completedExerciseIds = Array.from(
+      new Set([...(legacyPlan?.completedExerciseIds ?? []), ...legacyTodayDone])
+    );
+    await rehabDb.trainingShifts.put(ca1);
+    return [ca1];
   }
 
-  if (latest && latest.dateKey > todayKey) {
-    return latest;
+  // Ensure Ca 1 includes any synced today sessions
+  const first = existingToday[0];
+  if (first.caNumber === 1) {
+    const merged = Array.from(new Set([...first.completedExerciseIds, ...legacyTodayDone]));
+    if (merged.length !== first.completedExerciseIds.length) {
+      const updated = { ...first, completedExerciseIds: merged };
+      await rehabDb.trainingShifts.put(updated);
+      existingToday[0] = updated;
+    }
   }
 
-  // Compute authentic training day number from distinct real session days
-  const pastDistinctDates = new Set(
-    sessions.filter((s) => s.dateKey < todayKey).map((s) => s.dateKey)
-  );
-  const realDayNumber = pastDistinctDates.size + 1;
+  return existingToday;
+}
 
-  const fresh = createDailyRoadmap({
+/** Creates a brand-new Ca (Ca 2, Ca 3, ...) within TODAY's real calendar date using latest adaptive states */
+export async function createNextShiftForToday(
+  profile: PatientProfile,
+  states: Record<ExerciseId, ExerciseProgressState>
+): Promise<TrainingShiftRecord> {
+  const todayKey = getLocalDateKey();
+  const existingToday = (
+    await rehabDb.trainingShifts.where('dateKey').equals(todayKey).toArray()
+  ).sort((a, b) => a.caNumber - b.caNumber);
+
+  const nextCa = existingToday.length > 0 ? existingToday[existingToday.length - 1].caNumber + 1 : 1;
+  const fresh = createTrainingShift({
     dateKey: todayKey,
-    dayNumber: realDayNumber,
+    caNumber: nextCa,
     profile,
     states,
   });
-  fresh.completedExerciseIds = todayDoneFromSessions;
-  await rehabDb.dailyPlans.put(fresh);
+  await rehabDb.trainingShifts.put(fresh);
   return fresh;
 }
 
-/** Returns immediately to real calendar today (removes simulated future days, keeps 100% of real sessions) */
-export async function resetRoadmapToRealToday(
-  profile: PatientProfile,
-  states: Record<ExerciseId, ExerciseProgressState>,
-  sessions: RehabSessionRecord[]
-): Promise<DailyRoadmapRecord> {
-  const todayKey = getLocalDateKey();
-  const all = await rehabDb.dailyPlans.toArray();
-  const futureKeys = all.filter((p) => p.dateKey >= todayKey).map((p) => p.dateKey);
-  if (futureKeys.length > 0) {
-    await rehabDb.dailyPlans.bulkDelete(futureKeys);
-  }
-  return loadOrCreateActiveRoadmap(profile, states, sessions);
-}
-
-/** Marks an exercise completed with a green checkmark inside the active daily roadmap */
-export async function markRoadmapExerciseDone(
-  dateKey: string,
+/** Marks an exercise completed inside a specific Ca tập */
+export async function markShiftExerciseDone(
+  shiftId: string,
   exerciseId: ExerciseId
-): Promise<DailyRoadmapRecord | null> {
-  const existing = await rehabDb.dailyPlans.get(dateKey);
+): Promise<TrainingShiftRecord | null> {
+  const existing = await rehabDb.trainingShifts.get(shiftId);
   if (!existing) return null;
-  const updated = markExerciseCompletedInRoadmap(existing, exerciseId);
-  await rehabDb.dailyPlans.put(updated);
+  const updated = markExerciseCompletedInShift(existing, exerciseId);
+  await rehabDb.trainingShifts.put(updated);
   return updated;
-}
-
-/** Generates a fresh next-day adaptive roadmap (limited to +1 step beyond today for clean preview/demo) */
-export async function advanceToNextTrainingDay(
-  profile: PatientProfile,
-  states: Record<ExerciseId, ExerciseProgressState>,
-  sessions: RehabSessionRecord[] = []
-): Promise<DailyRoadmapRecord> {
-  const todayKey = getLocalDateKey();
-  const pastDistinctDates = new Set(
-    sessions.filter((s) => s.dateKey < todayKey).map((s) => s.dateKey)
-  );
-  const nextDayNum = pastDistinctDates.size + 2;
-
-  // Always anchor preview to real tomorrow (today + 1 calendar day) so clicking never drifts to Day 75!
-  const tomorrow = new Date(`${todayKey}T12:00:00`);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const nextDateKey = getLocalDateKey(tomorrow);
-
-  // Clean any older future simulated rows
-  const all = await rehabDb.dailyPlans.toArray();
-  const staleFuture = all.filter((p) => p.dateKey > todayKey).map((p) => p.dateKey);
-  if (staleFuture.length > 0) {
-    await rehabDb.dailyPlans.bulkDelete(staleFuture);
-  }
-
-  const nextPlan = createDailyRoadmap({
-    dateKey: nextDateKey,
-    dayNumber: nextDayNum,
-    profile,
-    states,
-  });
-  await rehabDb.dailyPlans.put(nextPlan);
-  return nextPlan;
-}
-
-export async function loadAllDailyRoadmaps(): Promise<DailyRoadmapRecord[]> {
-  return rehabDb.dailyPlans.orderBy('dayNumber').toArray();
 }
 
 export async function resetAllRehabProgress(): Promise<void> {
   await rehabDb.sessions.clear();
   await rehabDb.exerciseStates.clear();
   await rehabDb.dailyPlans.clear();
+  await rehabDb.trainingShifts.clear();
   const freshStates = createDefaultExerciseStates();
   await rehabDb.exerciseStates.bulkPut(Object.values(freshStates));
 }

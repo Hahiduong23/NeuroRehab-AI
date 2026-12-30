@@ -80,7 +80,11 @@ export interface RehabSessionRecord {
   id?: number;
   sessionUuid: string;
   completedAtISO: string;
-  dateKey: string; // YYYY-MM-DD
+  dateKey: string; // Local YYYY-MM-DD
+  /** Training shift ID (`YYYY-MM-DD#ca-N`) this session belongs to */
+  shiftId?: string;
+  /** Sequential shift number within the calendar date (Ca 1, Ca 2, ...) */
+  caNumber?: number;
   exerciseId: ExerciseId;
   side: ActiveSide;
   levelBefore: RehabLevel;
@@ -123,15 +127,31 @@ export interface DailyPlanItem {
 }
 
 export interface DailyRoadmapRecord {
-  /** Calendar key YYYY-MM-DD (or simulated day key) */
+  /** Calendar key YYYY-MM-DD */
   dateKey: string;
-  /** Sequential rehab training day (Ngày 1, Ngày 2, ...) */
+  /** Sequential rehab training day */
   dayNumber: number;
-  /** Focus theme for this day's session */
+  /** Focus theme */
   focusLabelVi: string;
-  /** Frozen 5-exercise target roadmap for the day */
+  /** Frozen 5-exercise target roadmap */
   items: DailyPlanItem[];
-  /** Exercises completed at least once during this day's roadmap */
+  /** Exercises completed */
+  completedExerciseIds: ExerciseId[];
+  createdAtISO: string;
+}
+
+export interface TrainingShiftRecord {
+  /** Primary key: `${dateKey}#ca-${caNumber}` */
+  shiftId: string;
+  /** Real local calendar date YYYY-MM-DD */
+  dateKey: string;
+  /** Sequential Ca number within this real calendar date (Ca 1, Ca 2, ...) */
+  caNumber: number;
+  /** Focus theme for this Ca */
+  focusLabelVi: string;
+  /** Frozen 5-exercise adaptive prescription proposed for this Ca */
+  items: DailyPlanItem[];
+  /** Exercises completed inside this Ca */
   completedExerciseIds: ExerciseId[];
   createdAtISO: string;
 }

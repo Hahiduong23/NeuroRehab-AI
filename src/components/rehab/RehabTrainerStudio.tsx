@@ -10,13 +10,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   Award,
   Camera,
   Check,
   CheckCircle2,
   ClipboardCheck,
-  FastForward,
+  Plus,
   RotateCcw,
   Save,
   Settings2,
@@ -57,12 +56,12 @@ import type {
   PoseFrameResult,
 } from '../../types/dataset';
 import type {
-  DailyRoadmapRecord,
   EvaluatedRepRecord,
   ExerciseProgressState,
   PatientProfile,
   RehabLevel,
   RehabSessionRecord,
+  TrainingShiftRecord,
 } from '../../types/rehab';
 import type { CollectorStage } from '../CollectorCanvas';
 import { VietnameseVoiceCoach } from '../VoiceCoach';
@@ -71,14 +70,14 @@ import { RehabCanvas } from './RehabCanvas';
 interface RehabTrainerStudioProps {
   profile: PatientProfile;
   exerciseStates: Record<ExerciseId, ExerciseProgressState>;
-  dailyRoadmap: DailyRoadmapRecord;
-  isViewingTomorrow: boolean;
+  todayShifts: TrainingShiftRecord[];
+  activeShift: TrainingShiftRecord;
+  onSelectShift: (shiftId: string) => void;
+  onStartNewShift: () => Promise<void>;
   selectedExerciseId: ExerciseId;
   onSelectExercise: (id: ExerciseId) => void;
   isWeeklyAssessment: boolean;
   onToggleWeeklyAssessment: (weekly: boolean) => void;
-  onAdvanceNextDay: () => Promise<void>;
-  onReturnToToday: () => Promise<void>;
   onSessionCompleted: (session: RehabSessionRecord) => Promise<void>;
   onNavigateDashboard: () => void;
 }
@@ -95,14 +94,14 @@ const SHORT_EX_NAMES: Record<ExerciseId, string> = {
 export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
   profile,
   exerciseStates,
-  dailyRoadmap,
-  isViewingTomorrow,
+  todayShifts,
+  activeShift,
+  onSelectShift,
+  onStartNewShift,
   selectedExerciseId,
   onSelectExercise,
   isWeeklyAssessment,
   onToggleWeeklyAssessment,
-  onAdvanceNextDay,
-  onReturnToToday,
   onSessionCompleted,
   onNavigateDashboard,
 }) => {
@@ -211,7 +210,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     }
   }, [showFinishDialog]);
 
-  const activePlanItem = dailyRoadmap.items.find((p) => p.exerciseId === exerciseId);
+  const activePlanItem = activeShift.items.find((p) => p.exerciseId === exerciseId);
   const activeState = exerciseStates[exerciseId];
   const activeLevel: RehabLevel = manualLevelOverride ?? activeState.currentLevel;
   const spec = EXERCISE_SPECS[exerciseId];
@@ -230,12 +229,16 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     ? BASE_DAILY_REPS
     : activePlanItem?.totalTargetReps ?? BASE_DAILY_REPS + activeState.pendingCarryOverReps;
 
-  const completedTodayCount = dailyRoadmap.items.filter((it) =>
-    dailyRoadmap.completedExerciseIds.includes(it.exerciseId)
+  const completedInShiftCount = activeShift.items.filter((it) =>
+    activeShift.completedExerciseIds.includes(it.exerciseId)
   ).length;
-  const allTodayDone = completedTodayCount >= dailyRoadmap.items.length;
+  const allShiftDone = completedInShiftCount >= activeShift.items.length;
+  const latestShift = todayShifts[todayShifts.length - 1];
+  const canCreateNewShift =
+    latestShift &&
+    latestShift.items.some((it) => latestShift.completedExerciseIds.includes(it.exerciseId));
   const restedExercise = EXERCISE_LIST.find(
-    (ex) => !dailyRoadmap.items.some((it) => it.exerciseId === ex.id)
+    (ex) => !activeShift.items.some((it) => it.exerciseId === ex.id)
   );
   const latestRep = sessionReps.length > 0 ? sessionReps[sessionReps.length - 1] : null;
   const displayedRep =
@@ -596,6 +599,8 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
       painScore,
       fatigueScore,
       fiveTimesStsSec: stsElapsedSec ?? undefined,
+      shiftId: activeShift.shiftId,
+      caNumber: activeShift.caNumber,
     });
 
     await saveExerciseState(nextState);
@@ -620,22 +625,40 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     <div className="space-y-4">
       <video ref={videoRef} playsInline muted className="hidden" />
 
-      {/* 1. SINGLE HORIZONTAL DAILY ROADMAP BAR (Clean 1-line layout + Safe Today / Tomorrow Toggle) */}
+      {/* 1. SINGLE HORIZONTAL CA TẬP ROADMAP BAR (Real Today Date + Ca 1, Ca 2... + 5 Proposed Exercises) */}
       <section
-        aria-label="Lộ trình tập hôm nay"
+        aria-label="Lộ trình ca tập hôm nay"
         className="obs-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
       >
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Day counter + dot progress */}
+          {/* Today's Ca Switcher + Dot Progress */}
           <div className="flex items-center gap-2 pr-2.5 mr-1 border-r border-[#232734]">
-            <span className="text-xs font-extrabold text-white whitespace-nowrap">
-              {isViewingTomorrow
-                ? `Ngày mai (Ngày ${dailyRoadmap.dayNumber})`
-                : `Hôm nay · Ngày ${dailyRoadmap.dayNumber}`}
-            </span>
+            {todayShifts.length > 1 ? (
+              <select
+                aria-label="Chọn ca tập trong ngày hôm nay"
+                value={activeShift.shiftId}
+                onChange={(e) => onSelectShift(e.target.value)}
+                className="bg-[#151A26] border border-[#2B3752] text-[#8BB8FF] rounded-lg px-2 py-1 text-xs font-extrabold cursor-pointer"
+              >
+                {todayShifts.map((sh) => {
+                  const doneCount = sh.items.filter((i) =>
+                    sh.completedExerciseIds.includes(i.exerciseId)
+                  ).length;
+                  return (
+                    <option key={sh.shiftId} value={sh.shiftId}>
+                      Ca {sh.caNumber} ({doneCount}/{sh.items.length})
+                    </option>
+                  );
+                })}
+              </select>
+            ) : (
+              <span className="text-xs font-extrabold text-white whitespace-nowrap">
+                Ca {activeShift.caNumber}
+              </span>
+            )}
             <span className="flex items-center gap-1" aria-hidden="true">
-              {dailyRoadmap.items.map((it) => {
-                const done = dailyRoadmap.completedExerciseIds.includes(it.exerciseId);
+              {activeShift.items.map((it) => {
+                const done = activeShift.completedExerciseIds.includes(it.exerciseId);
                 return (
                   <span
                     key={it.exerciseId}
@@ -647,13 +670,13 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
               })}
             </span>
             <span className="text-xs font-mono font-bold text-[#6EE7B7]">
-              {completedTodayCount}/{dailyRoadmap.items.length}
+              {completedInShiftCount}/{activeShift.items.length}
             </span>
           </div>
 
-          {/* 5 Compact Roadmap Exercise Chips */}
-          {dailyRoadmap.items.map((item) => {
-            const done = dailyRoadmap.completedExerciseIds.includes(item.exerciseId);
+          {/* 5 Compact Proposed Exercise Chips for this Ca */}
+          {activeShift.items.map((item) => {
+            const done = activeShift.completedExerciseIds.includes(item.exerciseId);
             const active = !isWeeklyAssessment && exerciseId === item.exerciseId;
 
             return (
@@ -691,16 +714,11 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             );
           })}
 
-          {/* Weekly Assessment Chip (visible on Day 7 milestone or when active) */}
-          {(dailyRoadmap.dayNumber >= 7 || isWeeklyAssessment) && (
+          {isWeeklyAssessment && (
             <button
               type="button"
-              onClick={() => onToggleWeeklyAssessment(!isWeeklyAssessment)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer whitespace-nowrap ${
-                isWeeklyAssessment
-                  ? 'bg-[#241B38] border-[#6D47C7] text-[#DDD6FE]'
-                  : 'bg-[#151722] border-[#2C2845] text-[#C4B5FD] hover:border-[#5B3EA8]'
-              }`}
+              onClick={() => onToggleWeeklyAssessment(false)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border bg-[#241B38] border-[#6D47C7] text-[#DDD6FE] cursor-pointer whitespace-nowrap"
             >
               <ClipboardCheck className="w-3.5 h-3.5" />
               Đánh giá tuần
@@ -708,38 +726,27 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
           )}
         </div>
 
-        {/* Safe reversible Day Toggle: Never traps user at Day 75! */}
-        {isViewingTomorrow ? (
-          <button
-            type="button"
-            onClick={() => void onReturnToToday()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#172033] hover:bg-[#1F2C47] border border-[#2D4470] text-[#8BB8FF] cursor-pointer shrink-0 whitespace-nowrap"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Về hôm nay
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={completedTodayCount === 0}
-            onClick={() => void onAdvanceNextDay()}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
-              completedTodayCount === 0
-                ? 'bg-[#13151B] border border-[#222631] text-[#586071] cursor-not-allowed'
-                : allTodayDone
-                  ? 'obs-btn-primary cursor-pointer'
-                  : 'bg-[#151B29] hover:bg-[#1C2538] border border-[#273552] text-[#8BB8FF] cursor-pointer'
-            }`}
-            title={
-              completedTodayCount === 0
-                ? 'Hãy tập xong ít nhất 1 bài hôm nay để xem lộ trình ngày mai'
-                : 'Xem trước lộ trình ngày mai (cập nhật bài tập bù & bài bổ trợ theo kết quả hôm nay)'
-            }
-          >
-            <span>Xem ngày mai</span>
-            <FastForward className="w-3.5 h-3.5" />
-          </button>
-        )}
+        {/* Start New Ca inside TODAY's Real Date */}
+        <button
+          type="button"
+          disabled={!canCreateNewShift}
+          onClick={() => void onStartNewShift()}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
+            !canCreateNewShift
+              ? 'bg-[#13151B] border border-[#222631] text-[#586071] cursor-not-allowed'
+              : allShiftDone
+                ? 'obs-btn-primary cursor-pointer'
+                : 'bg-[#151B29] hover:bg-[#1C2538] border border-[#273552] text-[#8BB8FF] cursor-pointer'
+          }`}
+          title={
+            !canCreateNewShift
+              ? 'Hoàn thành ít nhất 1 bài trong ca hiện tại để mở thêm Ca tập mới'
+              : `Mở Ca ${(latestShift?.caNumber ?? 1) + 1} ngay trong hôm nay với phác đồ cập nhật mới nhất`
+          }
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Ca {(latestShift?.caNumber ?? 1) + 1}</span>
+        </button>
       </section>
 
       {/* 2. COMPACT ACTION ROW: Active Exercise & Single Target Line | Safety Checkbox + ⚙ Options + Primary CTA */}
@@ -1177,8 +1184,8 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
           <div>
             <h2 className="text-base font-bold text-white">Hoàn tất {spec.code}</h2>
             <p className="text-xs text-[#9BA3B5] mt-1">
-              Đạt <strong className="text-[#6EE7B7]">{passedCount}</strong>/{sessionReps.length} rep.
-              Chấm nhanh Đau &amp; Mệt để cập nhật phác đồ Ngày {dailyRoadmap.dayNumber + 1}.
+              Đạt <strong className="text-[#6EE7B7]">{passedCount}</strong>/{sessionReps.length} rep
+              (Ca {activeShift.caNumber}). Chấm nhanh Đau &amp; Mệt để cập nhật phác đồ cho ca tiếp theo.
             </p>
           </div>
 

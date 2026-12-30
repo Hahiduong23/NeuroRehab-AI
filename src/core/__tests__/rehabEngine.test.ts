@@ -6,8 +6,10 @@ import {
   createDailyRoadmap,
   createDefaultExerciseStates,
   createDefaultProfile,
+  createTrainingShift,
   evaluateRepForLevel,
   markExerciseCompletedInRoadmap,
+  markExerciseCompletedInShift,
   MAX_EXERCISES_PER_SESSION,
 } from '../rehabEngine';
 import type { AutoencoderEvaluation } from '../../ai/autoencoderEngine';
@@ -187,5 +189,33 @@ describe('Adaptive 4-Level Rehab Progression & Remedial Plan Engine', () => {
     expect(day2.items[0].carryOverReps).toBe(4);
     expect(day2.items[1].exerciseId).toBe('UE-03');
     expect(day2.items[1].reason).toBe('supplementary');
+  });
+
+  it('creates Ca 1 and Ca 2 shifts on the same real calendar date with updated prescriptions', () => {
+    const profile = createDefaultProfile();
+    const states = createDefaultExerciseStates();
+
+    const ca1 = createTrainingShift({
+      dateKey: '2026-12-30',
+      caNumber: 1,
+      profile,
+      states,
+    });
+    expect(ca1.shiftId).toBe('2026-12-30#ca-1');
+    expect(ca1.caNumber).toBe(1);
+    expect(ca1.items.length).toBe(MAX_EXERCISES_PER_SESSION);
+
+    const ca1Done = markExerciseCompletedInShift(ca1, 'UE-01');
+    expect(ca1Done.completedExerciseIds).toEqual(['UE-01']);
+
+    const ca2 = createTrainingShift({
+      dateKey: '2026-12-30',
+      caNumber: 2,
+      profile,
+      states,
+    });
+    expect(ca2.shiftId).toBe('2026-12-30#ca-2');
+    expect(ca2.caNumber).toBe(2);
+    expect(ca2.dateKey).toBe('2026-12-30');
   });
 });

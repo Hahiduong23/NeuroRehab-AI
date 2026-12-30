@@ -23,6 +23,7 @@ import type {
   RehabLevelConfig,
   RehabSessionRecord,
   RepFailReason,
+  TrainingShiftRecord,
 } from '../types/rehab';
 
 export const REHAB_LEVELS: Record<RehabLevel, RehabLevelConfig> = {
@@ -529,6 +530,43 @@ export function markExerciseCompletedInRoadmap(
   };
 }
 
+/** Creates a structured Ca tập (Training Shift) anchored to a real calendar date */
+export function createTrainingShift(params: {
+  dateKey: string;
+  caNumber: number;
+  profile: PatientProfile;
+  states: Record<ExerciseId, ExerciseProgressState>;
+}): TrainingShiftRecord {
+  const { dateKey, caNumber, profile, states } = params;
+  const preferredCategory: 'upper' | 'lower' = caNumber % 2 === 1 ? 'upper' : 'lower';
+  const focusLabelVi =
+    preferredCategory === 'upper'
+      ? `Ca ${caNumber} • Ưu tiên Chi trên & Cốt lõi`
+      : `Ca ${caNumber} • Ưu tiên Chi dưới & Thăng bằng`;
+
+  return {
+    shiftId: `${dateKey}#ca-${caNumber}`,
+    dateKey,
+    caNumber,
+    focusLabelVi,
+    items: buildTodayPlan(profile, states, preferredCategory),
+    completedExerciseIds: [],
+    createdAtISO: new Date().toISOString(),
+  };
+}
+
+/** Pure helper returning updated Ca shift with exercise marked completed */
+export function markExerciseCompletedInShift(
+  shift: TrainingShiftRecord,
+  exerciseId: ExerciseId
+): TrainingShiftRecord {
+  if (shift.completedExerciseIds.includes(exerciseId)) return shift;
+  return {
+    ...shift,
+    completedExerciseIds: [...shift.completedExerciseIds, exerciseId],
+  };
+}
+
 /** Builds a finalized RehabSessionRecord ready to persist in IndexedDB */
 export function finalizeSessionRecord(params: {
   exerciseId: ExerciseId;
@@ -543,6 +581,8 @@ export function finalizeSessionRecord(params: {
   painScore: number;
   fatigueScore: number;
   fiveTimesStsSec?: number;
+  shiftId?: string;
+  caNumber?: number;
 }): RehabSessionRecord {
   const {
     exerciseId,
@@ -557,9 +597,13 @@ export function finalizeSessionRecord(params: {
     painScore,
     fatigueScore,
     fiveTimesStsSec,
+    shiftId,
+    caNumber,
   } = params;
 
-  const nowISO = new Date().toISOString();
+  const now = new Date();
+  const nowISO = now.toISOString();
+  const localDateKey = getLocalDateKey(now);
   const total = Math.max(1, reps.length);
   const passedReps = reps.filter((r) => r.passed).length;
   const failedReps = reps.length - passedReps;
@@ -593,7 +637,9 @@ export function finalizeSessionRecord(params: {
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
     completedAtISO: nowISO,
-    dateKey: nowISO.slice(0, 10),
+    dateKey: localDateKey,
+    shiftId,
+    caNumber,
     exerciseId,
     side,
     levelBefore: prevState.currentLevel,

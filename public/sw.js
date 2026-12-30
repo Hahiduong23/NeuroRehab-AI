@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v8 — Restored left floating icon rail */
-const CACHE_NAME = 'neurorehab-ai-v8';
+/* NeuroRehab AI Service Worker v9 — Ca tập workflow & 3-level nested session history */
+const CACHE_NAME = 'neurorehab-ai-v9';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
