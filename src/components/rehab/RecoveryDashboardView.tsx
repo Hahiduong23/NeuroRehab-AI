@@ -13,6 +13,7 @@ import {
   Activity,
   ArrowDownRight,
   ArrowUpRight,
+  CalendarDays,
   ChevronDown,
   Cpu,
   Play,
@@ -34,7 +35,7 @@ import {
   YAxis,
 } from 'recharts';
 import { EXERCISE_LIST, EXERCISE_SPECS } from '../../core/exercises';
-import { REHAB_LEVELS } from '../../core/rehabEngine';
+import { getLocalDateKey, REHAB_LEVELS } from '../../core/rehabEngine';
 import type { ExerciseId } from '../../types/dataset';
 import type {
   DailyRoadmapRecord,
@@ -52,6 +53,8 @@ interface RecoveryDashboardViewProps {
   onJumpToExercise: (exerciseId: ExerciseId) => void;
 }
 
+const VI_WEEKDAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+
 function formatShortDate(iso: string): string {
   const d = new Date(iso);
   const dd = String(d.getDate()).padStart(2, '0');
@@ -59,6 +62,32 @@ function formatShortDate(iso: string): string {
   const hh = String(d.getHours()).padStart(2, '0');
   const mi = String(d.getMinutes()).padStart(2, '0');
   return `${dd}/${mm} ${hh}:${mi}`;
+}
+
+function formatTimeOnly(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatDayGroupHeading(localDateKey: string): string {
+  const todayKey = getLocalDateKey();
+  const yestDate = new Date();
+  yestDate.setDate(yestDate.getDate() - 1);
+  const yesterdayKey = getLocalDateKey(yestDate);
+
+  const d = new Date(`${localDateKey}T12:00:00`);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const weekday = VI_WEEKDAYS[d.getDay()];
+
+  if (localDateKey === todayKey) {
+    return `Hôm nay · ${weekday}, ${dd}/${mm}/${yyyy}`;
+  }
+  if (localDateKey === yesterdayKey) {
+    return `Hôm qua · ${weekday}, ${dd}/${mm}/${yyyy}`;
+  }
+  return `${weekday}, ${dd}/${mm}/${yyyy}`;
 }
 
 export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
@@ -150,6 +179,27 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
     }
     return map;
   }, [sessions]);
+
+  // Group filtered sessions by local calendar day (newest day first, newest session first within each day)
+  const sessionsByDay = useMemo(() => {
+    const map = new Map<string, RehabSessionRecord[]>();
+    for (const s of [...filteredSessions].reverse()) {
+      const localKey = getLocalDateKey(new Date(s.completedAtISO));
+      const list = map.get(localKey);
+      if (list) list.push(s);
+      else map.set(localKey, [s]);
+    }
+    return Array.from(map.entries()).map(([dayKey, items]) => {
+      const passed = items.reduce((acc, x) => acc + x.passedReps, 0);
+      const total = items.reduce((acc, x) => acc + x.totalReps, 0);
+      const avgAi = Number(
+        (items.reduce((acc, x) => acc + x.avgTechScorePct, 0) / Math.max(1, items.length)).toFixed(
+          1
+        )
+      );
+      return { dayKey, label: formatDayGroupHeading(dayKey), items, passed, total, avgAi };
+    });
+  }, [filteredSessions]);
 
   return (
     <div className="space-y-5">
@@ -476,81 +526,128 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
         </div>
       </section>
 
-      {/* Collapsible 1-Line-Per-Session History */}
-      {filteredSessions.length > 0 && (
-        <section className="obs-card rounded-2xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#1F232D] flex items-center justify-between">
+      {/* Day-Grouped Collapsible Session History */}
+      {sessionsByDay.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between px-1">
             <h3 className="text-sm font-bold text-[#F3F5F8]">
-              Nhật ký buổi tập ({filteredSessions.length})
+              Nhật ký buổi tập ({filteredSessions.length} buổi · {sessionsByDay.length} ngày)
             </h3>
-            <span className="text-[11px] text-[#788092]">Bấm vào từng dòng để xem chi tiết</span>
+            <span className="text-[11px] text-[#788092]">Bấm từng dòng để xem chi tiết</span>
           </div>
 
-          <div className="divide-y divide-[#1D202A]">
-            {[...filteredSessions].reverse().map((s) => {
-              const ex = EXERCISE_SPECS[s.exerciseId];
-              return (
-                <details key={s.sessionUuid} className="group">
-                  <summary className="list-none px-4 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-white/[0.02] cursor-pointer text-xs">
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <ChevronDown className="w-3.5 h-3.5 text-[#687082] transition-transform group-open:rotate-180 shrink-0" />
-                      <span className="font-mono text-[#788092]">{formatShortDate(s.completedAtISO)}</span>
-                      <span className="font-bold text-[#F3F5F8]">{ex.code}</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#1A1E28] text-[#B8C0D0] border border-[#2A303E]">
-                        {s.isWeeklyAssessment ? 'Tuần' : `Cấp ${s.levelBefore}`}
-                      </span>
-                      {s.levelTransition === 'up' && (
-                        <span className="text-[10px] font-bold text-[#6EE7B7]">↑ Lên Cấp {s.levelAfter}</span>
-                      )}
-                      {s.levelTransition === 'down' && (
-                        <span className="text-[10px] font-bold text-[#FCD34D]">↓ Hạ Cấp {s.levelAfter}</span>
-                      )}
-                    </div>
+          {sessionsByDay.map((group) => (
+            <div key={group.dayKey} className="obs-card rounded-2xl overflow-hidden">
+              {/* Day Group Header */}
+              <div className="px-4 py-2.5 bg-[#13161E] border-b border-[#1F2430] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-2 font-bold text-[#E5E9F0]">
+                  <CalendarDays className="w-3.5 h-3.5 text-[#7CA8FA]" aria-hidden="true" />
+                  {group.label}
+                </span>
+                <div className="flex items-center gap-3 text-[11px] text-[#9BA3B5]">
+                  <span>
+                    <strong className="text-white">{group.items.length}</strong> buổi
+                  </span>
+                  <span>
+                    Đạt <strong className="text-[#6EE7B7]">{group.passed}/{group.total}</strong> rep
+                  </span>
+                  <span>
+                    AI TB <strong className="font-mono text-[#8BB8FF]">{group.avgAi}%</strong>
+                  </span>
+                </div>
+              </div>
 
-                    <div className="flex items-center gap-3">
-                      <span className="text-[#D3D8E3]">
-                        Đạt <strong className="text-[#6EE7B7]">{s.passedReps}/{s.totalReps}</strong>
-                      </span>
-                      <span className="font-mono text-[#8BB8FF] font-bold">
-                        AI {s.avgTechScorePct}%
-                      </span>
-                      <span className="font-mono text-[#6EE7B7] hidden sm:inline">
-                        LSI {s.avgLsiPct}%
-                      </span>
-                      {s.id !== undefined && (
-                        <button
-                          type="button"
-                          aria-label={`Xóa buổi tập ${ex.code}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            if (window.confirm(`Xóa buổi tập ${ex.code}?`)) {
-                              void onDeleteSession(s.id!);
-                            }
-                          }}
-                          className="p-1 rounded-lg text-[#687082] hover:text-[#FDA4AF] hover:bg-[#31151E] cursor-pointer no-print"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </summary>
+              {/* Sessions in this Day */}
+              <div className="divide-y divide-[#1D202A]">
+                {group.items.map((s) => {
+                  const ex = EXERCISE_SPECS[s.exerciseId];
+                  return (
+                    <details key={s.sessionUuid} className="group">
+                      <summary className="list-none px-4 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-white/[0.02] cursor-pointer text-xs">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <ChevronDown className="w-3.5 h-3.5 text-[#687082] transition-transform group-open:rotate-180 shrink-0" />
+                          <span className="font-mono text-[#788092]">
+                            {formatTimeOnly(s.completedAtISO)}
+                          </span>
+                          <span className="font-bold text-[#F3F5F8]">{ex.code}</span>
+                          <span className="text-[#9BA3B5] hidden md:inline">
+                            · {ex.nameVi.split('(')[0].trim()}
+                          </span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#1A1E28] text-[#B8C0D0] border border-[#2A303E]">
+                            {s.isWeeklyAssessment ? 'Tuần' : `Cấp ${s.levelBefore}`}
+                          </span>
+                          {s.levelTransition === 'up' && (
+                            <span className="text-[10px] font-bold text-[#6EE7B7]">
+                              ↑ Lên Cấp {s.levelAfter}
+                            </span>
+                          )}
+                          {s.levelTransition === 'down' && (
+                            <span className="text-[10px] font-bold text-[#FCD34D]">
+                              ↓ Hạ Cấp {s.levelAfter}
+                            </span>
+                          )}
+                        </div>
 
-                  <div className="px-4 pb-3 pt-1 ml-5 text-xs text-[#9BA3B5] space-y-1.5 border-t border-[#1A1E28]">
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
-                      <span>Góc đỉnh TB: <strong className="text-white">{s.avgPeakAngleDeg}°</strong></span>
-                      <span>MSE: <strong className="font-mono text-white">{s.avgMse.toFixed(5)}</strong></span>
-                      <span>Đau: <strong className="text-white">{s.painScore}/10</strong></span>
-                      <span>Mệt: <strong className="text-white">{s.fatigueScore}/10</strong></span>
-                      {s.fiveTimesStsSec !== undefined && (
-                        <span>5xSTS: <strong className="text-[#FCD34D]">{s.fiveTimesStsSec}s</strong></span>
-                      )}
-                    </div>
-                    <p className="text-[#C7CDD9]">{s.prescriptionSummaryVi}</p>
-                  </div>
-                </details>
-              );
-            })}
-          </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-[#D3D8E3]">
+                            Đạt{' '}
+                            <strong className="text-[#6EE7B7]">
+                              {s.passedReps}/{s.totalReps}
+                            </strong>
+                          </span>
+                          <span className="font-mono text-[#8BB8FF] font-bold">
+                            AI {s.avgTechScorePct}%
+                          </span>
+                          <span className="font-mono text-[#6EE7B7] hidden sm:inline">
+                            LSI {s.avgLsiPct}%
+                          </span>
+                          {s.id !== undefined && (
+                            <button
+                              type="button"
+                              aria-label={`Xóa buổi tập ${ex.code}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                if (window.confirm(`Xóa buổi tập ${ex.code}?`)) {
+                                  void onDeleteSession(s.id!);
+                                }
+                              }}
+                              className="p-1 rounded-lg text-[#687082] hover:text-[#FDA4AF] hover:bg-[#31151E] cursor-pointer no-print"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </summary>
+
+                      <div className="px-4 pb-3 pt-1.5 ml-5 text-xs text-[#9BA3B5] space-y-1.5 border-t border-[#1A1E28]">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                          <span>
+                            Góc đỉnh TB: <strong className="text-white">{s.avgPeakAngleDeg}°</strong>
+                          </span>
+                          <span>
+                            MSE:{' '}
+                            <strong className="font-mono text-white">{s.avgMse.toFixed(5)}</strong>
+                          </span>
+                          <span>
+                            Đau: <strong className="text-white">{s.painScore}/10</strong>
+                          </span>
+                          <span>
+                            Mệt: <strong className="text-white">{s.fatigueScore}/10</strong>
+                          </span>
+                          {s.fiveTimesStsSec !== undefined && (
+                            <span>
+                              5xSTS: <strong className="text-[#FCD34D]">{s.fiveTimesStsSec}s</strong>
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[#C7CDD9]">{s.prescriptionSummaryVi}</p>
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </section>
       )}
     </div>

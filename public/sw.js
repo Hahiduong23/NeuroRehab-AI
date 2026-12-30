@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v6 — Auto-heal day roadmap & reversible tomorrow preview */
-const CACHE_NAME = 'neurorehab-ai-v6';
+/* NeuroRehab AI Service Worker v7 — Day-grouped session history */
+const CACHE_NAME = 'neurorehab-ai-v7';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
