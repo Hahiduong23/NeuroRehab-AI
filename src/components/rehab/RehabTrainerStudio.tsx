@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
   Award,
   Camera,
   Check,
@@ -71,24 +72,37 @@ interface RehabTrainerStudioProps {
   profile: PatientProfile;
   exerciseStates: Record<ExerciseId, ExerciseProgressState>;
   dailyRoadmap: DailyRoadmapRecord;
+  isViewingTomorrow: boolean;
   selectedExerciseId: ExerciseId;
   onSelectExercise: (id: ExerciseId) => void;
   isWeeklyAssessment: boolean;
   onToggleWeeklyAssessment: (weekly: boolean) => void;
   onAdvanceNextDay: () => Promise<void>;
+  onReturnToToday: () => Promise<void>;
   onSessionCompleted: (session: RehabSessionRecord) => Promise<void>;
   onNavigateDashboard: () => void;
 }
+
+const SHORT_EX_NAMES: Record<ExerciseId, string> = {
+  'UE-01': 'Gập vai',
+  'UE-02': 'Dang vai',
+  'UE-03': 'Gập khuỷu',
+  'LE-01': 'Duỗi gối',
+  'LE-02': 'Ngồi–Đứng',
+  'LE-03': 'Dang hông',
+};
 
 export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
   profile,
   exerciseStates,
   dailyRoadmap,
+  isViewingTomorrow,
   selectedExerciseId,
   onSelectExercise,
   isWeeklyAssessment,
   onToggleWeeklyAssessment,
   onAdvanceNextDay,
+  onReturnToToday,
   onSessionCompleted,
   onNavigateDashboard,
 }) => {
@@ -606,16 +620,18 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     <div className="space-y-4">
       <video ref={videoRef} playsInline muted className="hidden" />
 
-      {/* 1. SINGLE HORIZONTAL DAILY ROADMAP BAR (THE ONLY PLACE TO PICK EXERCISES & ADVANCE DAY) */}
+      {/* 1. SINGLE HORIZONTAL DAILY ROADMAP BAR (Clean 1-line layout + Safe Today / Tomorrow Toggle) */}
       <section
         aria-label="Lộ trình tập hôm nay"
-        className="obs-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        className="obs-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Day counter + dot progress */}
-          <div className="flex items-center gap-2 pr-2 mr-1 border-r border-[#232734]">
-            <span className="text-xs font-extrabold text-white">
-              Ngày {dailyRoadmap.dayNumber}
+          <div className="flex items-center gap-2 pr-2.5 mr-1 border-r border-[#232734]">
+            <span className="text-xs font-extrabold text-white whitespace-nowrap">
+              {isViewingTomorrow
+                ? `Ngày mai (Ngày ${dailyRoadmap.dayNumber})`
+                : `Hôm nay · Ngày ${dailyRoadmap.dayNumber}`}
             </span>
             <span className="flex items-center gap-1" aria-hidden="true">
               {dailyRoadmap.items.map((it) => {
@@ -635,9 +651,8 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             </span>
           </div>
 
-          {/* 5 Roadmap Exercise Chips */}
+          {/* 5 Compact Roadmap Exercise Chips */}
           {dailyRoadmap.items.map((item) => {
-            const ex = EXERCISE_SPECS[item.exerciseId];
             const done = dailyRoadmap.completedExerciseIds.includes(item.exerciseId);
             const active = !isWeeklyAssessment && exerciseId === item.exerciseId;
 
@@ -649,7 +664,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                   onSelectExercise(item.exerciseId);
                   onToggleWeeklyAssessment(false);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer whitespace-nowrap ${
                   active
                     ? 'obs-nav-active'
                     : done
@@ -658,9 +673,9 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 }`}
               >
                 {done && <Check className="w-3.5 h-3.5 text-[#34D399]" />}
-                <span>{ex.code}</span>
-                <span className="hidden md:inline font-medium opacity-80">
-                  {ex.nameVi.split('(')[0].trim()}
+                <span>{item.exerciseId}</span>
+                <span className="hidden lg:inline font-medium opacity-80">
+                  {SHORT_EX_NAMES[item.exerciseId]}
                 </span>
                 {!done && item.reason === 'remedial' && (
                   <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#351621] text-[#FDA4AF]">
@@ -676,12 +691,12 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             );
           })}
 
-          {/* Weekly Assessment Chip (prominent from Day 7, or visible when active) */}
+          {/* Weekly Assessment Chip (visible on Day 7 milestone or when active) */}
           {(dailyRoadmap.dayNumber >= 7 || isWeeklyAssessment) && (
             <button
               type="button"
               onClick={() => onToggleWeeklyAssessment(!isWeeklyAssessment)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer whitespace-nowrap ${
                 isWeeklyAssessment
                   ? 'bg-[#241B38] border-[#6D47C7] text-[#DDD6FE]'
                   : 'bg-[#151722] border-[#2C2845] text-[#C4B5FD] hover:border-[#5B3EA8]'
@@ -693,20 +708,38 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
           )}
         </div>
 
-        {/* Single "Next Day" button (primary glow once 5/5 done) */}
-        <button
-          type="button"
-          onClick={() => void onAdvanceNextDay()}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer shrink-0 transition-all ${
-            allTodayDone
-              ? 'obs-btn-primary'
-              : 'bg-[#151B29] hover:bg-[#1C2538] border border-[#273552] text-[#8BB8FF]'
-          }`}
-          title="Chuyển sang lộ trình ngày tiếp theo (mang theo bài tập bù + bài bổ trợ nếu có)"
-        >
-          <span>Ngày {dailyRoadmap.dayNumber + 1}</span>
-          <FastForward className="w-3.5 h-3.5" />
-        </button>
+        {/* Safe reversible Day Toggle: Never traps user at Day 75! */}
+        {isViewingTomorrow ? (
+          <button
+            type="button"
+            onClick={() => void onReturnToToday()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#172033] hover:bg-[#1F2C47] border border-[#2D4470] text-[#8BB8FF] cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Về hôm nay
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={completedTodayCount === 0}
+            onClick={() => void onAdvanceNextDay()}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
+              completedTodayCount === 0
+                ? 'bg-[#13151B] border border-[#222631] text-[#586071] cursor-not-allowed'
+                : allTodayDone
+                  ? 'obs-btn-primary cursor-pointer'
+                  : 'bg-[#151B29] hover:bg-[#1C2538] border border-[#273552] text-[#8BB8FF] cursor-pointer'
+            }`}
+            title={
+              completedTodayCount === 0
+                ? 'Hãy tập xong ít nhất 1 bài hôm nay để xem lộ trình ngày mai'
+                : 'Xem trước lộ trình ngày mai (cập nhật bài tập bù & bài bổ trợ theo kết quả hôm nay)'
+            }
+          >
+            <span>Xem ngày mai</span>
+            <FastForward className="w-3.5 h-3.5" />
+          </button>
+        )}
       </section>
 
       {/* 2. COMPACT ACTION ROW: Active Exercise & Single Target Line | Safety Checkbox + ⚙ Options + Primary CTA */}

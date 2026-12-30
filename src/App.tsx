@@ -32,6 +32,7 @@ import {
   loadOrCreateActiveRoadmap,
   loadPatientProfile,
   markRoadmapExerciseDone,
+  resetRoadmapToRealToday,
 } from './storage/rehabDb';
 import type {
   AmplitudeLevel,
@@ -101,7 +102,7 @@ export const App: React.FC = () => {
       loadExerciseStates(),
       loadAllRehabSessions(),
     ]);
-    const roadmap = await loadOrCreateActiveRoadmap(prof, states);
+    const roadmap = await loadOrCreateActiveRoadmap(prof, states, sessions);
     setProfile(prof);
     setExerciseStates(states);
     setRehabSessions(sessions);
@@ -168,12 +169,24 @@ export const App: React.FC = () => {
     await loadClinicalData();
   };
 
+  const isViewingTomorrowPreview = dailyRoadmap.dateKey > getLocalDateKey();
+
   const handleAdvanceNextDay = async () => {
-    const nextMap = await advanceToNextTrainingDay(profile, exerciseStates);
+    const nextMap = await advanceToNextTrainingDay(profile, exerciseStates, rehabSessions);
     setDailyRoadmap(nextMap);
     setIsWeeklyAssessment(false);
     if (nextMap.items[0]) {
       setSelectedRehabExercise(nextMap.items[0].exerciseId);
+    }
+    setActiveTab('rehab');
+  };
+
+  const handleReturnToToday = async () => {
+    const todayMap = await resetRoadmapToRealToday(profile, exerciseStates, rehabSessions);
+    setDailyRoadmap(todayMap);
+    setIsWeeklyAssessment(false);
+    if (todayMap.items[0]) {
+      setSelectedRehabExercise(todayMap.items[0].exerciseId);
     }
     setActiveTab('rehab');
   };
@@ -392,11 +405,13 @@ export const App: React.FC = () => {
               profile={profile}
               exerciseStates={exerciseStates}
               dailyRoadmap={dailyRoadmap}
+              isViewingTomorrow={isViewingTomorrowPreview}
               selectedExerciseId={selectedRehabExercise}
               onSelectExercise={setSelectedRehabExercise}
               isWeeklyAssessment={isWeeklyAssessment}
               onToggleWeeklyAssessment={setIsWeeklyAssessment}
               onAdvanceNextDay={handleAdvanceNextDay}
+              onReturnToToday={handleReturnToToday}
               onSessionCompleted={handleSessionCompleted}
               onNavigateDashboard={() => setActiveTab('dashboard')}
             />

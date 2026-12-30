@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v5 — Streamlined v3.2 Obsidian UI */
-const CACHE_NAME = 'neurorehab-ai-v5';
+/* NeuroRehab AI Service Worker v6 — Auto-heal day roadmap & reversible tomorrow preview */
+const CACHE_NAME = 'neurorehab-ai-v6';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

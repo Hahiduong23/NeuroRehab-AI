@@ -92,29 +92,86 @@ export async function deleteRehabSession(id: number): Promise<void> {
   await rehabDb.sessions.delete(id);
 }
 
-/** Loads the active daily roadmap (latest created roadmap or auto-creates a fresh day on calendar rollover) */
+/**
+ * Loads today's active roadmap (auto-healing any empty future simulated days so the user
+ * never gets stuck on "Ngày 75", while preserving 100% of real sessions & progress).
+ */
 export async function loadOrCreateActiveRoadmap(
   profile: PatientProfile,
-  states: Record<ExerciseId, ExerciseProgressState>
+  states: Record<ExerciseId, ExerciseProgressState>,
+  sessions: RehabSessionRecord[] = []
 ): Promise<DailyRoadmapRecord> {
   const todayKey = getLocalDateKey();
   const all = await rehabDb.dailyPlans.orderBy('dayNumber').toArray();
-  const latest = all[all.length - 1];
 
-  // If latest roadmap is for today OR was manually stepped ahead as the active day, keep it active
-  if (latest && latest.dateKey >= todayKey) {
+  // Auto-clean bloated future simulated days (> todayKey) that have zero completed work
+  // or excessive jump (> 2 days into the future) so users can never stay trapped at Day 75
+  const bloatedFuture = all.filter(
+    (p) => p.dateKey > todayKey && (p.completedExerciseIds.length === 0 || p.dayNumber > 3)
+  );
+  if (bloatedFuture.length > 0) {
+    await rehabDb.dailyPlans.bulkDelete(bloatedFuture.map((p) => p.dateKey));
+  }
+
+  const remaining = await rehabDb.dailyPlans.orderBy('dayNumber').toArray();
+  const latest = remaining[remaining.length - 1];
+
+  // Collect exercises that genuinely have a real session recorded today
+  const todayDoneFromSessions = Array.from(
+    new Set(
+      sessions
+        .filter((s) => s.dateKey === todayKey && !s.isWeeklyAssessment)
+        .map((s) => s.exerciseId)
+    )
+  );
+
+  // If latest roadmap is today (or a single valid simulated next-day preview with work), sync checkmarks
+  if (latest && latest.dateKey === todayKey) {
+    const mergedDone = Array.from(
+      new Set([...latest.completedExerciseIds, ...todayDoneFromSessions])
+    );
+    if (mergedDone.length !== latest.completedExerciseIds.length) {
+      const synced = { ...latest, completedExerciseIds: mergedDone };
+      await rehabDb.dailyPlans.put(synced);
+      return synced;
+    }
     return latest;
   }
 
-  const nextDayNum = latest ? latest.dayNumber + 1 : 1;
+  if (latest && latest.dateKey > todayKey) {
+    return latest;
+  }
+
+  // Compute authentic training day number from distinct real session days
+  const pastDistinctDates = new Set(
+    sessions.filter((s) => s.dateKey < todayKey).map((s) => s.dateKey)
+  );
+  const realDayNumber = pastDistinctDates.size + 1;
+
   const fresh = createDailyRoadmap({
     dateKey: todayKey,
-    dayNumber: nextDayNum,
+    dayNumber: realDayNumber,
     profile,
     states,
   });
+  fresh.completedExerciseIds = todayDoneFromSessions;
   await rehabDb.dailyPlans.put(fresh);
   return fresh;
+}
+
+/** Returns immediately to real calendar today (removes simulated future days, keeps 100% of real sessions) */
+export async function resetRoadmapToRealToday(
+  profile: PatientProfile,
+  states: Record<ExerciseId, ExerciseProgressState>,
+  sessions: RehabSessionRecord[]
+): Promise<DailyRoadmapRecord> {
+  const todayKey = getLocalDateKey();
+  const all = await rehabDb.dailyPlans.toArray();
+  const futureKeys = all.filter((p) => p.dateKey >= todayKey).map((p) => p.dateKey);
+  if (futureKeys.length > 0) {
+    await rehabDb.dailyPlans.bulkDelete(futureKeys);
+  }
+  return loadOrCreateActiveRoadmap(profile, states, sessions);
 }
 
 /** Marks an exercise completed with a green checkmark inside the active daily roadmap */
@@ -129,21 +186,29 @@ export async function markRoadmapExerciseDone(
   return updated;
 }
 
-/** Generates and activates the next training day roadmap (carrying over remedial retries + supplementary) */
+/** Generates a fresh next-day adaptive roadmap (limited to +1 step beyond today for clean preview/demo) */
 export async function advanceToNextTrainingDay(
   profile: PatientProfile,
-  states: Record<ExerciseId, ExerciseProgressState>
+  states: Record<ExerciseId, ExerciseProgressState>,
+  sessions: RehabSessionRecord[] = []
 ): Promise<DailyRoadmapRecord> {
-  const all = await rehabDb.dailyPlans.orderBy('dayNumber').toArray();
-  const latest = all[all.length - 1];
-  const nextDayNum = latest ? latest.dayNumber + 1 : 1;
+  const todayKey = getLocalDateKey();
+  const pastDistinctDates = new Set(
+    sessions.filter((s) => s.dateKey < todayKey).map((s) => s.dateKey)
+  );
+  const nextDayNum = pastDistinctDates.size + 2;
 
-  // Step dateKey by +1 calendar day beyond the latest active roadmap so ordering stays monotonic
-  const baseDate = latest ? new Date(`${latest.dateKey}T12:00:00`) : new Date();
-  if (latest) {
-    baseDate.setDate(baseDate.getDate() + 1);
+  // Always anchor preview to real tomorrow (today + 1 calendar day) so clicking never drifts to Day 75!
+  const tomorrow = new Date(`${todayKey}T12:00:00`);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const nextDateKey = getLocalDateKey(tomorrow);
+
+  // Clean any older future simulated rows
+  const all = await rehabDb.dailyPlans.toArray();
+  const staleFuture = all.filter((p) => p.dateKey > todayKey).map((p) => p.dateKey);
+  if (staleFuture.length > 0) {
+    await rehabDb.dailyPlans.bulkDelete(staleFuture);
   }
-  const nextDateKey = getLocalDateKey(baseDate);
 
   const nextPlan = createDailyRoadmap({
     dateKey: nextDateKey,
