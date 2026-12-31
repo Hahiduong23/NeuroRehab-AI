@@ -29,6 +29,7 @@ export interface AutoencoderModelJson {
   numExercises: number;
   featureNames: string[];
   featureMask?: Record<ExerciseId, number[]>;
+  deltaCenterFeatures?: Record<ExerciseId, number[]>;
   calibration: {
     ratioFloor: number;
     passRatioThreshold: number;
@@ -216,16 +217,44 @@ export class ConditionalAutoencoderEngine {
     side: ActiveSide = 'right'
   ): AutoencoderEvaluation {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const { architecture, seqLen, numFeatures, numExercises, weights, calibration, featureMask } =
-      this.model;
+    const {
+      architecture,
+      seqLen,
+      numFeatures,
+      numExercises,
+      weights,
+      calibration,
+      featureMask,
+      deltaCenterFeatures,
+    } = this.model;
     const exSpec = EXERCISE_SPECS[exerciseId];
     const exIdx = exSpec.index;
     const maskVec = featureMask?.[exerciseId];
+    const deltaList = deltaCenterFeatures?.[exerciseId] ?? [];
+    const deltaSet = new Set<number>(deltaList);
+
     let activeFeatureCount = 0;
     for (let f = 0; f < numFeatures; f++) {
       activeFeatureCount += maskVec ? (maskVec[f] > 0 ? 1 : 0) : 1;
     }
     if (activeFeatureCount < 1) activeFeatureCount = numFeatures;
+
+    // Preprocess input identically to Python: frame-0 delta centering (for configured height offsets) + feature mask
+    const baseRow0 = input32x19[0] ?? new Array<number>(numFeatures).fill(0);
+    const procInput: number[][] = new Array(seqLen);
+    for (let t = 0; t < seqLen; t++) {
+      const srcRow = input32x19[t];
+      const dstRow = new Array<number>(numFeatures);
+      for (let f = 0; f < numFeatures; f++) {
+        const m = maskVec ? maskVec[f] : 1;
+        if (m > 0) {
+          dstRow[f] = deltaSet.has(f) ? srcRow[f] - baseRow0[f] : srcRow[f];
+        } else {
+          dstRow[f] = 0;
+        }
+      }
+      procInput[t] = dstRow;
+    }
 
     const reconstructed32x19: number[][] = [];
 
@@ -234,10 +263,9 @@ export class ConditionalAutoencoderEngine {
       const cIn = numFeatures + numExercises;
       const xc = new Float64Array(cIn * seqLen);
       for (let t = 0; t < seqLen; t++) {
-        const row = input32x19[t];
+        const row = procInput[t];
         for (let f = 0; f < numFeatures; f++) {
-          const m = maskVec ? maskVec[f] : 1;
-          xc[f * seqLen + t] = m > 0 ? row[f] : 0;
+          xc[f * seqLen + t] = row[f];
         }
         xc[(numFeatures + exIdx) * seqLen + t] = 1.0;
       }
@@ -339,10 +367,9 @@ export class ConditionalAutoencoderEngine {
       const flatIn = new Float64Array(seqLen * numFeatures + numExercises);
       let ptr = 0;
       for (let t = 0; t < seqLen; t++) {
-        const row = input32x19[t];
+        const row = procInput[t];
         for (let f = 0; f < numFeatures; f++) {
-          const m = maskVec ? maskVec[f] : 1;
-          flatIn[ptr++] = m > 0 ? row[f] : 0;
+          flatIn[ptr++] = row[f];
         }
       }
       flatIn[seqLen * numFeatures + exIdx] = 1.0;
@@ -399,11 +426,11 @@ export class ConditionalAutoencoderEngine {
       }
     }
 
-    // Compute masked per-feature MSE (zeroes out task-irrelevant/occluded limbs)
+    // Compute masked per-feature MSE against preprocessed input (zeroes out task-irrelevant/occluded limbs)
     const perFeatureMse = new Array<number>(numFeatures).fill(0);
     for (let t = 0; t < seqLen; t++) {
       const recRow = reconstructed32x19[t];
-      const inRow = input32x19[t];
+      const inRow = procInput[t];
       for (let f = 0; f < numFeatures; f++) {
         const m = maskVec ? maskVec[f] : 1;
         if (m > 0) {
@@ -445,7 +472,8 @@ export class ConditionalAutoencoderEngine {
       normErr[4],
       normErr[5],
       normErr[8],
-      normErr[9]
+      normErr[9],
+      normErr[11]
     );
     const tempoScore = Math.max(normErr[16], normErr[17], normErr[18]);
 

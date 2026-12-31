@@ -96,17 +96,32 @@ FEATURE_NAMES_19 = [
 EXERCISE_ACTIVE_INDICES: Dict[str, List[int]] = {
     # UE-01 (Seated Shoulder Flexion, 60-75 deg view): active arm angles, trunk, hike, vertical Y, tempo
     "UE-01": [0, 1, 6, 7, 8, 11, 14, 16, 17, 18],
-    # UE-02 (Seated Shoulder Abduction, 0 deg view): active arm angles, trunk, hike, frontal XY, tempo
-    "UE-02": [0, 1, 6, 7, 8, 10, 11, 13, 14, 16, 17, 18],
+    # UE-02 (Seated Shoulder Abduction, 0 deg front view): active arm angles, lateral trunk, hike, vertical Y, tempo
+    # Explicitly masks monocular Z sagittal drift (f[7]) caused by natural scapular elevation at high abduction,
+    # over-sensitive X arc above 125 deg (f[10,13]), unseen legs (2,3,5,9), resting other arm (4), and Z (12,15).
+    "UE-02": [0, 1, 6, 8, 11, 14, 16, 17, 18],
     # UE-03 (Seated Elbow Flexion, 0-75 deg view): active arm angles, trunk, hike, vertical Y, tempo
     "UE-03": [0, 1, 6, 7, 8, 11, 14, 16, 17, 18],
-    # LE-01 (Seated Single-Leg Knee Extension): active leg angles, trunk, pelvis, vertical Y, tempo
-    # Explicitly masks occluded contralateral other_knee (5), resting arms (0,1,4,8), and yaw-sensitive XZ
-    "LE-01": [2, 3, 6, 7, 9, 11, 14, 16, 17, 18],
+    # LE-01 (Seated Single-Leg Knee Extension): active leg angles, trunk, delta vertical Y, tempo
+    # Explicitly masks occluded contralateral other_knee (5), occluded hip-tilt artifact (9) at full knee extension,
+    # resting arms (0,1,4,8), and yaw-sensitive XZ (10,12,13,15).
+    "LE-01": [2, 3, 6, 7, 11, 14, 16, 17, 18],
     # LE-02 (Sit-to-Stand 5xSTS): bilateral leg angles (2,3,5), trunk, pelvis, vertical Y, tempo
     "LE-02": [2, 3, 5, 6, 7, 9, 11, 14, 16, 17, 18],
-    # LE-03 (Standing Hip Abduction, 0 deg view): active leg angles, trunk, pelvis, frontal XY, tempo
-    "LE-03": [2, 3, 6, 7, 9, 10, 11, 13, 14, 16, 17, 18],
+    # LE-03 (Standing Hip Abduction, 0 deg front view): active leg angles, lateral trunk, pelvis, frontal X, tempo
+    "LE-03": [2, 3, 6, 9, 10, 13, 16, 17, 18],
+}
+
+# Per-exercise features centered to frame[0] (start of rep) to eliminate static chair-height / camera-pitch offset.
+# Applied strictly to non-Auto-Zeroed limb height features (mid_rel_y, distal_rel_y) in LE-01 so full straight-leg
+# extension stays invariant to seat slope and camera height while thigh lifting (Δmid_y = -0.54) remains 10x amplified!
+EXERCISE_DELTA_INDICES: Dict[str, List[int]] = {
+    "UE-01": [],
+    "UE-02": [],
+    "UE-03": [],
+    "LE-01": [11, 14],
+    "LE-02": [],
+    "LE-03": [],
 }
 
 EXERCISE_FEATURE_MASK = np.zeros((NUM_EXERCISES, NUM_FEATURES), dtype=np.float32)
@@ -115,9 +130,15 @@ for _ei, _ex_code in enumerate(EX_IDS):
 
 
 def apply_feature_mask(X: np.ndarray, ex_idx: np.ndarray) -> np.ndarray:
-    """Applies per-exercise anatomical feature mask (zeroes irrelevant/occluded limbs)."""
-    masks = EXERCISE_FEATURE_MASK[ex_idx][:, None, :]  # (N, 1, 19)
-    return (X * masks).astype(np.float32)
+    """Applies per-exercise frame-0 delta centering (where configured) and anatomical feature masking."""
+    Y = X.astype(np.float32, copy=True)
+    for i in range(len(Y)):
+        ex_i = int(ex_idx[i])
+        ex_code = EX_IDS[ex_i]
+        for fi in EXERCISE_DELTA_INDICES[ex_code]:
+            Y[i, :, fi] = Y[i, :, fi] - Y[i, 0, fi]
+        Y[i] *= EXERCISE_FEATURE_MASK[ex_i][None, :]
+    return Y
 
 
 def set_seed(seed: int = 42):
@@ -212,12 +233,19 @@ def augment_train_19(
             x_sp = X16[i].copy()
             t_vec = T3[i].copy()
 
-            # 1. Amplitude interpolation across neighboring tiers
-            if len(p_indices) > 0 and rng.random() < 0.7:
+            # 1. Amplitude interpolation across neighboring tiers (plus gentle +12% physiological upper continuation on L4
+            #    for UE-02/LE-01 so full high overhead abduction ~145° and straight-leg lock ~176° remain cleanly on manifold)
+            if len(p_indices) > 0 and rng.random() < 0.72:
                 j = int(p_indices[rng.integers(len(p_indices))])
-                alpha = float(rng.uniform(0.0, 1.0))
-                x_sp = (1.0 - alpha) * x_sp + alpha * X16[j]
-                t_vec = (1.0 - alpha) * t_vec + alpha * T3[j]
+                if lv == 4 and int(lv_idx[j]) == 3 and e in (1, 3) and rng.random() < 0.45:
+                    # Slight smooth extrapolation beyond L4 along the L3 -> L4 physiological direction (e.g. 130° -> 142°)
+                    ext = float(rng.uniform(0.0, 0.25))
+                    x_sp = x_sp + ext * (x_sp - X16[j])
+                    t_vec = t_vec + ext * (t_vec - T3[j])
+                else:
+                    alpha = float(rng.uniform(0.0, 1.0))
+                    x_sp = (1.0 - alpha) * x_sp + alpha * X16[j]
+                    t_vec = (1.0 - alpha) * t_vec + alpha * T3[j]
 
             # 2. Temporal warping
             if rng.random() < 0.8:
@@ -442,11 +470,13 @@ def compute_group_localization(
     """
     Standardized residual per biomechanical group (normalized by clean validation MSE per feature)
     strictly over active (masked-in) anatomical features so occluded/irrelevant limbs never trigger errors.
+    Includes mid_rel_y (f[11], vertical thigh-lift / elbow-elevation) inside joint_comp so LE-01 thigh
+    lifting is localized directly to joint_comp even with occluded pelvis tilt masked out.
     """
     norm_err = (err_per_feat * feat_mask) / val_feat_scale
     scores = {
         "trunk_lean": float(np.max(norm_err[6:8])),
-        "joint_comp": float(np.max(np.concatenate([norm_err[0:6], norm_err[8:10]]))),
+        "joint_comp": float(np.max(np.concatenate([norm_err[0:6], norm_err[8:10], norm_err[11:12]]))),
         "uncontrolled": float(np.max(norm_err[16:19])),
     }
     pred = max(scores, key=scores.get)
@@ -725,7 +755,7 @@ def export_best_model_and_parity(
     model_payload = {
         "modelName": best_name,
         "architecture": arch_map[best_name],
-        "schemaVersion": "2.2-masked",
+        "schemaVersion": "2.3-masked-delta",
         "seqLen": SEQ_LEN,
         "numFeatures": NUM_FEATURES,
         "numSpatialFeatures": NUM_SPATIAL_FEATURES,
@@ -733,6 +763,7 @@ def export_best_model_and_parity(
         "numExercises": NUM_EXERCISES,
         "featureNames": FEATURE_NAMES_19,
         "featureMask": feature_mask_map,
+        "deltaCenterFeatures": EXERCISE_DELTA_INDICES,
         "calibration": {
             "ratioFloor": 0.35,
             "passRatioThreshold": 1.0,

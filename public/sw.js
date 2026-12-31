@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v14 — Consolidated Left Rail, Single Profile Trigger & Custom Brand Logo */
-const CACHE_NAME = 'neurorehab-ai-v14';
+/* NeuroRehab AI Service Worker v15 — 1D-CNN-AE v2.3 (ROC-AUC 0.9989, UE-02 high-abduction & LE-01 straight-leg hip-occlusion immunity) */
+const CACHE_NAME = 'neurorehab-ai-v15';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

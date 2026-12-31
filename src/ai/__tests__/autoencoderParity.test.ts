@@ -62,12 +62,13 @@ describe('Python <-> TypeScript Autoencoder Numerical Parity & Occlusion Invaria
     expect(maxScoreDiff).toBeLessThan(0.1);
   });
 
-  it('is 100% invariant to occluded contralateral knee in LE-01 and out-of-frame legs in UE-02', () => {
+  it('is 100% invariant to occluded hip/pelvis tilt & chair-height offset in LE-01 and monocular Z/leg noise in UE-02', () => {
     const modelJson = modelJsonRaw as unknown as AutoencoderModelJson;
     const parityJson = parityJsonRaw as unknown as { cases: ParityCase[] };
     const engine = new ConditionalAutoencoderEngine(modelJson);
 
-    // LE-01 (index 3): scramble other_knee_ang (5), resting arms (0,1,4,8), and yaw-sensitive XZ (10,12,13,15)
+    // LE-01 (index 3): scramble occluded other_knee (5), occluded hip-tilt (9), resting arms (0,1,4,8),
+    // yaw-sensitive XZ (10,12,13,15), AND add a static +0.25 chair/camera height offset to mid_rel_y (11) & distal_rel_y (14)
     const le01Case = parityJson.cases.find((c) => c.exerciseIndex === 3)!;
     const le01Clean = engine.evaluateMatrix32x19(le01Case.input32x19, 'LE-01', 'right');
     const le01Occluded = le01Case.input32x19.map((row) => {
@@ -77,17 +78,21 @@ describe('Python <-> TypeScript Autoencoder Numerical Parity & Occlusion Invaria
       copy[4] = 0.2;
       copy[5] = 0.95; // severe self-occlusion jump on resting leg
       copy[8] = 0.9;
+      copy[9] = -1.2; // occluded hip/pelvis tilt at full knee extension
       copy[10] = -1.5;
+      copy[11] += 0.25; // static chair-height / camera-pitch vertical shift
       copy[12] = 1.5;
       copy[13] = 1.8;
+      copy[14] += 0.25; // static chair-height / camera-pitch vertical shift
       copy[15] = -1.8;
       return copy;
     });
     const le01Res = engine.evaluateMatrix32x19(le01Occluded, 'LE-01', 'right');
-    expect(le01Res.mse).toBe(le01Clean.mse);
+    expect(le01Res.mse).toBeCloseTo(le01Clean.mse, 10);
     expect(le01Res.techScorePct).toBe(le01Clean.techScorePct);
 
-    // UE-02 (index 1): scramble out-of-frame legs (2,3,5,9), other_elbow (4), and monocular Z (12,15)
+    // UE-02 (index 1): scramble out-of-frame legs (2,3,5,9), other_elbow (4),
+    // monocular Z sagittal drift (7), over-sensitive X arc (10,13), and monocular Z (12,15)
     const ue02Case = parityJson.cases.find((c) => c.exerciseIndex === 1)!;
     const ue02Clean = engine.evaluateMatrix32x19(ue02Case.input32x19, 'UE-02', 'right');
     const ue02Noisy = ue02Case.input32x19.map((row) => {
@@ -96,8 +101,11 @@ describe('Python <-> TypeScript Autoencoder Numerical Parity & Occlusion Invaria
       copy[3] = 0.95;
       copy[4] = 0.2;
       copy[5] = 0.92;
+      copy[7] = -0.8; // monocular Z sagittal drift when shoulder elevates at high abduction
       copy[9] = 1.2;
+      copy[10] = -0.4;
       copy[12] = 1.1;
+      copy[13] = -0.6;
       copy[15] = -1.4;
       return copy;
     });

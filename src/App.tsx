@@ -253,12 +253,12 @@ export const App: React.FC = () => {
       <div className="grid grid-cols-2 gap-2 text-[11px]">
         <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
           <div className="text-[#788092]">ROC-AUC (Test thật)</div>
-          <div className="font-mono font-bold text-[#6EE7B7] text-sm mt-0.5">0.9967</div>
+          <div className="font-mono font-bold text-[#6EE7B7] text-sm mt-0.5">0.9989</div>
         </div>
         <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
           <div className="text-[#788092]">Accuracy / F1</div>
           <div className="font-mono font-bold text-[#8BB8FF] text-sm mt-0.5">
-            96.7% / 96.6%
+            95.0% / 94.7%
           </div>
         </div>
         <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
