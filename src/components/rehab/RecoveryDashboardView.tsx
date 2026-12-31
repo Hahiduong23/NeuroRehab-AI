@@ -471,7 +471,7 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
                   Chất lượng từng buổi (Đạt &amp; Phân loại lỗi)
                 </h3>
                 <p className="text-[11px] text-[#788092] mb-3">
-                  Gộp tỷ lệ Đạt/Sai và 3 nhóm lỗi bù trừ Explainable AI trên cùng một trục.
+                  Thống kê lượt Đạt và phân loại 3 nhóm lỗi kỹ thuật trong từng buổi.
                 </p>
                 <div className="h-60 w-full">
                   <ResponsiveContainer width="100%" height="100%">
@@ -583,7 +583,7 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
               Nhật ký buổi tập ({filteredSessions.length} lượt · {sessionsByDayAndCa.length} ngày)
             </h3>
             <span className="text-[11px] text-[#788092]">
-              Gom theo Ngày thật → Ca tập → Bài tập
+              Phân nhóm theo Ngày → Ca tập → Bài tập
             </span>
           </div>
 

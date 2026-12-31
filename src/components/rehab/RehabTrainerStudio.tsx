@@ -893,7 +893,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                       }}
                       className="w-full py-1.5 px-2.5 rounded-lg bg-[#1A1E28] hover:bg-[#232938] text-[11px] text-[#9BA3B5] hover:text-white text-left cursor-pointer"
                     >
-                      Tập bài nghỉ luân phiên: <strong>{restedExercise.code}</strong>
+                      Mở bài tập bổ sung: <strong>{restedExercise.code}</strong> ({SHORT_EX_NAMES[restedExercise.id]})
                     </button>
                   </div>
                 )}

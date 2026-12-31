@@ -53,7 +53,7 @@ export const ConsentNoticeModal: React.FC<ConsentNoticeModalProps> = ({ open, on
               <p className="font-bold text-white">100% KHÔNG lưu video và KHÔNG tải ảnh lên mạng</p>
               <p className="text-xs mt-1 leading-relaxed text-[#A7F3D0]">
                 Hình ảnh Webcam chỉ được xử lý tức thời trên trình duyệt để trích xuất 33 tọa độ
-                khớp xương 3D. Dữ liệu lưu trong IndexedDB chỉ chứa tọa độ ẩn danh (
+                khớp xương 3D. Dữ liệu lưu trực tiếp trên máy này chỉ chứa tọa độ ẩn danh (
                 <code className="text-white">S01</code>, <code className="text-white">BN-01</code>),
                 hoàn toàn không thể khôi phục khuôn mặt.
               </p>
@@ -72,9 +72,8 @@ export const ConsentNoticeModal: React.FC<ConsentNoticeModalProps> = ({ open, on
               tường và dừng ngay nếu đau tăng ≥ 7/10.
             </li>
             <li>
-              <strong className="text-[#EEF1F6]">Tách biệt dữ liệu:</strong> Kho tập phục hồi (
-              <code className="text-[#8BB8FF]">v3</code>) tách hoàn toàn khỏi kho Thu Data (
-              <code className="text-[#8BB8FF]">v2</code>).
+              <strong className="text-[#EEF1F6]">Tách biệt dữ liệu:</strong> Lịch sử tập luyện của
+              người bệnh được lưu tách biệt hoàn toàn với bộ dữ liệu thu mẫu huấn luyện.
             </li>
           </ul>
 

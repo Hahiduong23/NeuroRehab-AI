@@ -55,7 +55,7 @@ const TAB_TITLES: Record<MainTabId, string> = {
   rehab: 'Tập luyện | NeuroRehab AI',
   dashboard: 'Tiến độ | NeuroRehab AI',
   profile: 'Hồ sơ | NeuroRehab AI',
-  research: 'Chế độ nghiên cứu — Thu Data | NeuroRehab AI',
+  research: 'Thu dữ liệu huấn luyện | NeuroRehab AI',
 };
 
 export const App: React.FC = () => {
@@ -231,7 +231,7 @@ export const App: React.FC = () => {
     rehab: 'Tập luyện',
     dashboard: 'Tiến độ',
     profile: 'Hồ sơ',
-    research: 'Chế độ nghiên cứu · Thu Data',
+    research: 'Thu dữ liệu huấn luyện',
   };
 
   const railPrimaryItems: {
@@ -254,11 +254,11 @@ export const App: React.FC = () => {
     <div className="min-h-screen bg-[#090A0D] text-[#EEF1F6] flex flex-col">
       <ConsentNoticeModal open={consentDialogOpen} onAccept={handleAcceptConsent} />
 
-      <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 py-3 sm:py-4 flex gap-3 sm:gap-4">
-        {/* FAR-LEFT FLOATING VERTICAL PILL ICON RAIL (Desktop) */}
+      <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 flex items-start gap-3 sm:gap-4">
+        {/* FAR-LEFT STICKY VERTICAL PILL ICON RAIL (Always centered in viewport on scroll!) */}
         <aside
           aria-label="Thanh điều hướng chính"
-          className="hidden lg:flex flex-col items-center justify-between py-3 w-[56px] shrink-0 no-print"
+          className="hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] self-start flex-col items-center justify-between py-4 w-[56px] shrink-0 no-print"
         >
           {/* Brand Logo */}
           <button
@@ -306,11 +306,11 @@ export const App: React.FC = () => {
 
             <span className="w-6 h-px bg-[#242834] my-0.5" aria-hidden="true" />
 
-            {/* Research Mode (Thu Data) */}
+            {/* Data Collection Mode */}
             <button
               type="button"
-              title="Chế độ nghiên cứu · Thu Data (v2.1)"
-              aria-label="Chế độ nghiên cứu · Thu Data"
+              title="Thu dữ liệu huấn luyện"
+              aria-label="Thu dữ liệu huấn luyện"
               aria-current={activeTab === 'research' ? 'page' : undefined}
               onClick={() => setActiveTab('research')}
               className={`group relative w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer ${
@@ -321,7 +321,7 @@ export const App: React.FC = () => {
             >
               <Database className="w-[17px] h-[17px]" />
               <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg bg-[#14171F] border border-[#2A303E] text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap shadow-xl z-50">
-                Thu Data ({samples.length})
+                Thu dữ liệu ({samples.length})
               </span>
             </button>
           </nav>
@@ -331,20 +331,20 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowPrivacyModal(true)}
-              title="Bảo mật cục bộ — Không lưu video"
+              title="Quyền riêng tư & Bảo mật"
               aria-label="Xem thông báo bảo mật"
               className="group relative w-9 h-9 rounded-full flex items-center justify-center text-[#7C8496] hover:text-[#6EE7B7] hover:bg-white/[0.05] cursor-pointer"
             >
               <ShieldCheck className="w-[17px] h-[17px]" />
               <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-12 px-2.5 py-1 rounded-lg bg-[#14171F] border border-[#2A303E] text-[11px] font-bold text-[#6EE7B7] whitespace-nowrap shadow-xl z-50">
-                Bảo mật cục bộ
+                Quyền riêng tư
               </span>
             </button>
           </div>
         </aside>
 
         {/* RIGHT WORKSPACE: CLEAN TOP HEADER + OBSIDIAN MAIN FRAME */}
-        <div className="flex-1 min-w-0 flex flex-col gap-3">
+        <div className="flex-1 min-w-0 py-3 sm:py-4 flex flex-col gap-3">
           <header className="flex flex-wrap items-center justify-between gap-3 px-1 no-print">
             {/* Left: Clean Breadcrumb */}
             <div className="flex items-center gap-2">
@@ -396,7 +396,7 @@ export const App: React.FC = () => {
               <div ref={moreMenuRef} className="relative">
                 <button
                   type="button"
-                  aria-label="Chế độ nghiên cứu & Thu Data"
+                  aria-label="Thu dữ liệu huấn luyện"
                   aria-expanded={showMoreMenu}
                   onClick={() => setShowMoreMenu((v) => !v)}
                   className={`inline-flex items-center justify-center w-8 h-7 rounded-xl cursor-pointer ${
@@ -420,7 +420,7 @@ export const App: React.FC = () => {
                     >
                       <span className="inline-flex items-center gap-2">
                         <Database className="w-4 h-4 text-[#8BB8FF]" />
-                        Thu Data (v2.1)
+                        Thu dữ liệu mẫu
                       </span>
                       <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10">
                         {samples.length}
@@ -471,7 +471,7 @@ export const App: React.FC = () => {
                       <div className="font-mono font-bold text-[#FCD34D] text-sm mt-0.5">70.0%</div>
                     </div>
                     <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
-                      <div className="text-[#788092]">Tốc độ / Parity</div>
+                      <div className="text-[#788092]">Tốc độ / Sai lệch PyTorch</div>
                       <div className="font-mono font-bold text-white text-sm mt-0.5">
                         &lt; 1ms · &lt;10⁻⁵
                       </div>
@@ -480,8 +480,8 @@ export const App: React.FC = () => {
                   <div className="p-2.5 rounded-xl bg-[#10251C] border border-[#22513C] text-[#A7F3D0] text-[11px] flex items-start gap-2">
                     <Lock className="w-3.5 h-3.5 text-[#6EE7B7] shrink-0 mt-0.5" />
                     <span>
-                      100% xử lý cục bộ bằng MediaPipe 33 điểm + IndexedDB. Không lưu hay gửi video
-                      lên máy chủ.
+                      100% xử lý trực tiếp trên máy bằng MediaPipe 33 điểm. Không lưu hay gửi video
+                      lên mạng.
                     </span>
                   </div>
                   <button
@@ -568,10 +568,10 @@ export const App: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#1F232D]">
                 <div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#8BB8FF]">
-                    Chế độ nghiên cứu
+                    Công cụ nghiên cứu &amp; huấn luyện
                   </div>
                   <h2 className="text-xl font-bold text-[#F5F7FB] mt-0.5">
-                    Thu Dữ Liệu Huấn Luyện (v2.1 · {samples.length} mẫu)
+                    Thu Dữ Liệu Huấn Luyện ({samples.length} mẫu)
                   </h2>
                 </div>
                 <button

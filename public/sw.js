@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v10 — Fixed 5-exercise Ca list without unexpected swaps */
-const CACHE_NAME = 'neurorehab-ai-v10';
+/* NeuroRehab AI Service Worker v11 — Sticky centered left rail & clinical copy polish */
+const CACHE_NAME = 'neurorehab-ai-v11';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

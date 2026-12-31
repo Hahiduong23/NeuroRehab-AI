@@ -12,7 +12,6 @@ import {
   ChevronDown,
   RotateCcw,
   Save,
-  ShieldAlert,
   Square,
   Trash2,
   X,
@@ -369,12 +368,12 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
 
   const handleResetAllProgress = async () => {
     const confirmed = window.confirm(
-      `Xóa toàn bộ ${sessionCount} buổi tập phục hồi & đưa về Ngày 1, Cấp 1?\n(Bộ dữ liệu Thu Data nghiên cứu vẫn giữ nguyên 100%.)`
+      `Xóa toàn bộ ${sessionCount} buổi tập phục hồi & đưa 6 bài về Ca 1, Cấp 1?\n(Bộ dữ liệu mẫu huấn luyện vẫn được giữ nguyên 100%.)`
     );
     if (!confirmed) return;
     await resetAllRehabProgress();
     await onProgressReset();
-    setNotice('Đã đặt lại tiến độ phục hồi về Ngày 1 · Cấp 1.');
+    setNotice('Đã đặt lại tiến độ phục hồi về Ca 1 · Cấp 1.');
     window.setTimeout(() => setNotice(''), 4000);
   };
 
@@ -546,19 +545,19 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
         </div>
       </section>
 
-      {/* Collapsed Danger Zone */}
+      {/* Collapsible Data Management / Reset Progress */}
       <details className="obs-card-subtle rounded-2xl overflow-hidden group">
-        <summary className="list-none px-5 py-3 flex items-center justify-between cursor-pointer text-xs font-semibold text-[#9BA3B5] hover:text-[#FDA4AF]">
+        <summary className="list-none px-5 py-3 flex items-center justify-between cursor-pointer text-xs font-semibold text-[#9BA3B5] hover:text-[#E5E9F0]">
           <span className="inline-flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-[#FB7185]" />
-            Vùng nguy hiểm · Đặt lại tiến độ tập
+            <RotateCcw className="w-4 h-4 text-[#8B93A4]" />
+            Quản lý dữ liệu tập · Đặt lại tiến độ
           </span>
           <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" />
         </summary>
         <div className="px-5 pb-4 pt-2 border-t border-[#1F232D] flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-[#8B93A4]">
             Xóa <strong className="text-white">{sessionCount} buổi tập</strong> &amp; đưa 6 bài về
-            Ngày 1 · Cấp 1. Bộ dữ liệu nghiên cứu (Thu Data) vẫn được giữ nguyên 100%.
+            Ca 1 · Cấp 1 để bắt đầu chu kỳ mới. Dữ liệu mẫu huấn luyện vẫn được giữ nguyên 100%.
           </p>
           <button
             type="button"
