@@ -54,6 +54,8 @@ import type {
 import { CollectorCanvas, type CollectorStage } from './CollectorCanvas';
 import { PoseGuideCard } from './PoseGuideCard';
 import { RepReviewCard } from './RepReviewCard';
+import { CustomDropdown } from './ui/CustomDropdown';
+import { SegmentedControl } from './ui/SegmentedControl';
 import { VietnameseVoiceCoach } from './VoiceCoach';
 
 interface DataCollectorStudioProps {
@@ -603,12 +605,15 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
     <div className="space-y-5">
       <video ref={videoRef} playsInline muted className="hidden" />
 
-      {/* Top Volunteer & Exercise Control Bar */}
+      {/* Top Volunteer & Exercise Control Bar (Unified 36px Grid) */}
       <div className="obs-card rounded-2xl p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
           {/* Subject ID */}
           <div className="md:col-span-2">
-            <label htmlFor="subject-id-input" className="block text-[11px] font-bold uppercase text-[#8B93A4] mb-1">
+            <label
+              htmlFor="subject-id-input"
+              className="block text-[11px] font-medium text-[#8B93A4] mb-1.5"
+            >
               Mã người quay
             </label>
             <input
@@ -617,130 +622,129 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
               value={subjectId}
               onChange={(e) => onSubjectIdChange(e.target.value.toUpperCase())}
               placeholder="VD: S01"
-              className="w-full obs-input rounded-xl px-3 py-2 text-xs sm:text-sm font-mono font-bold uppercase"
+              className="h-9 w-full obs-input rounded-xl px-3 text-[13px] font-mono font-semibold uppercase"
             />
           </div>
 
           {/* Exercise Picker */}
           <div className="md:col-span-4">
-            <label htmlFor="collector-exercise" className="block text-[11px] font-bold uppercase text-[#8B93A4] mb-1">
-              Động tác đang thu (6 bài)
-            </label>
-            <select
-              id="collector-exercise"
-              value={exerciseId}
-              onChange={(e) => onExerciseIdChange(e.target.value as ExerciseId)}
-              className="w-full obs-input rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
+            <span
+              id="collector-exercise-lbl"
+              className="block text-[11px] font-medium text-[#8B93A4] mb-1.5"
             >
-              <optgroup label="Nhóm Chi Trên (Ngồi ghế)">
-                {EXERCISE_LIST.filter((x) => x.category === 'upper').map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.code} — {x.nameVi}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Nhóm Chi Dưới & Thăng Bằng">
-                {EXERCISE_LIST.filter((x) => x.category === 'lower').map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.code} — {x.nameVi}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
+              Động tác đang thu (6 bài)
+            </span>
+            <CustomDropdown
+              ariaLabelledBy="collector-exercise-lbl"
+              fullWidth
+              value={exerciseId}
+              onChange={(next) => onExerciseIdChange(next)}
+              options={EXERCISE_LIST.map((x) => ({
+                value: x.id,
+                label: `${x.code} — ${x.nameVi}`,
+                dotColor: x.category === 'upper' ? '#7CA8FA' : '#34D399',
+                group:
+                  x.category === 'upper'
+                    ? 'Nhóm Chi Trên (Ngồi ghế)'
+                    : 'Nhóm Chi Dưới & Thăng Bằng',
+              }))}
+            />
           </div>
 
           {/* Active Side */}
           <div className="md:col-span-2">
-            <label htmlFor="active-side-select" className="block text-[11px] font-bold uppercase text-[#8B93A4] mb-1">
-              Tay / Chân tập
-            </label>
-            <select
-              id="active-side-select"
-              value={side}
-              onChange={(e) => setSide(e.target.value as ActiveSide)}
-              className="w-full obs-input rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
+            <span
+              id="collector-side-lbl"
+              className="block text-[11px] font-medium text-[#8B93A4] mb-1.5"
             >
-              <option value="right">Bên Phải</option>
-              <option value="left">Bên Trái</option>
-            </select>
+              Tay / Chân tập
+            </span>
+            <SegmentedControl
+              ariaLabelledBy="collector-side-lbl"
+              fullWidth
+              value={side}
+              onChange={(next) => setSide(next)}
+              options={[
+                { value: 'right', label: 'Phải' },
+                { value: 'left', label: 'Trái' },
+              ]}
+            />
           </div>
 
           {/* Recording Mode: TRAIN ĐÚNG | TEST ĐÚNG | TEST SAI */}
           <div className="md:col-span-4">
-            <span className="block text-[11px] font-bold uppercase text-[#8B93A4] mb-1">
+            <span
+              id="collector-mode-lbl"
+              className="block text-[11px] font-medium text-[#8B93A4] mb-1.5"
+            >
               Chế độ thu nhãn dữ liệu
             </span>
-            <div className="grid grid-cols-3 gap-1 bg-[#0D0F13] border border-[#222631] p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => onSplitLabelChange('train', 'correct')}
-                className={`py-2 px-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                  split === 'train'
-                    ? 'bg-[#122B20] text-[#6EE7B7] border border-[#22523D]'
-                    : 'text-[#8B93A4] hover:text-white border border-transparent'
-                }`}
-              >
-                Train ĐÚNG
-              </button>
-              <button
-                type="button"
-                onClick={() => onSplitLabelChange('test', 'correct')}
-                className={`py-2 px-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                  split === 'test' && label === 'correct'
-                    ? 'bg-[#172033] text-[#8BB8FF] border border-[#2C4678]'
-                    : 'text-[#8B93A4] hover:text-white border border-transparent'
-                }`}
-              >
-                Test ĐÚNG
-              </button>
-              <button
-                type="button"
-                onClick={() => onSplitLabelChange('test', 'wrong')}
-                className={`py-2 px-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                  isWrongMode
-                    ? 'bg-[#31151E] text-[#FDA4AF] border border-[#6E273B]'
-                    : 'text-[#8B93A4] hover:text-white border border-transparent'
-                }`}
-              >
-                Test SAI
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabelledBy="collector-mode-lbl"
+              fullWidth
+              value={
+                split === 'train'
+                  ? 'train_correct'
+                  : label === 'correct'
+                    ? 'test_correct'
+                    : 'test_wrong'
+              }
+              onChange={(mode) => {
+                if (mode === 'train_correct') onSplitLabelChange('train', 'correct');
+                else if (mode === 'test_correct') onSplitLabelChange('test', 'correct');
+                else onSplitLabelChange('test', 'wrong');
+              }}
+              options={[
+                { value: 'train_correct', label: 'Train Đúng', tone: 'emerald' },
+                { value: 'test_correct', label: 'Test Đúng', tone: 'blue' },
+                { value: 'test_wrong', label: 'Test Sai', tone: 'rose' },
+              ]}
+            />
           </div>
         </div>
 
         {/* Camera Controls & Options */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#1F232D]">
-          <div className="flex flex-wrap items-center gap-4 text-xs text-[#A8B0C0]">
-            <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="src-mode" className="font-semibold text-[#7E8799]">Nguồn:</label>
-              <select
-                id="src-mode"
+          <div className="flex flex-wrap items-center gap-3.5 text-xs text-[#A8B0C0]">
+            <div className="inline-flex items-center gap-2">
+              <span id="src-mode-lbl" className="text-[11px] font-medium text-[#7E8799]">
+                Nguồn:
+              </span>
+              <SegmentedControl
+                ariaLabelledBy="src-mode-lbl"
+                size="sm"
                 value={videoSource}
-                onChange={(e) => {
+                onChange={(next) => {
                   stopCamera();
-                  setVideoSource(e.target.value as 'webcam' | 'video');
+                  setVideoSource(next);
                 }}
-                className="obs-input rounded-lg px-2 py-1 text-xs font-semibold"
-              >
-                <option value="webcam">Webcam trực tiếp</option>
-                <option value="video">Video quay sẵn (.mp4)</option>
-              </select>
+                options={[
+                  { value: 'webcam', label: 'Webcam' },
+                  { value: 'video', label: 'Video .mp4' },
+                ]}
+              />
             </div>
 
-            <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="mp-variant" className="font-semibold text-[#7E8799]">Pose:</label>
-              <select
-                id="mp-variant"
+            <div className="inline-flex items-center gap-2">
+              <span id="mp-variant-lbl" className="text-[11px] font-medium text-[#7E8799]">
+                Pose:
+              </span>
+              <SegmentedControl
+                ariaLabelledBy="mp-variant-lbl"
+                size="sm"
                 value={modelVariant}
-                onChange={(e) => setModelVariant(e.target.value as PoseModelVariant)}
-                className="obs-input rounded-lg px-2 py-1 text-xs font-semibold"
-              >
-                <option value="full">Full (Chuẩn)</option>
-                <option value="lite">Lite (Nhanh)</option>
-              </select>
+                onChange={(next) => setModelVariant(next)}
+                options={[
+                  { value: 'full', label: 'Full' },
+                  { value: 'lite', label: 'Lite' },
+                ]}
+              />
             </div>
 
-            <label htmlFor="chk-autokeep" className="inline-flex items-center gap-1.5 font-semibold cursor-pointer text-[#6EE7B7]">
+            <label
+              htmlFor="chk-autokeep"
+              className="inline-flex items-center gap-1.5 font-medium cursor-pointer text-[#6EE7B7]"
+            >
               <input
                 id="chk-autokeep"
                 type="checkbox"
@@ -751,7 +755,10 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
               Tự lưu rep đạt chuẩn
             </label>
 
-            <label htmlFor="chk-mirror-cam" className="inline-flex items-center gap-1.5 cursor-pointer">
+            <label
+              htmlFor="chk-mirror-cam"
+              className="inline-flex items-center gap-1.5 cursor-pointer"
+            >
               <input
                 id="chk-mirror-cam"
                 type="checkbox"
@@ -769,10 +776,10 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
               onClick={() => setVoiceEnabled((v) => !v)}
               aria-pressed={voiceEnabled}
               aria-label={voiceEnabled ? 'Tắt giọng nói hướng dẫn' : 'Bật giọng nói hướng dẫn'}
-              className={`p-2.5 rounded-xl border cursor-pointer ${
+              className={`h-9 w-9 inline-flex items-center justify-center rounded-xl border cursor-pointer ${
                 voiceEnabled
                   ? 'bg-[#172033] border-[#2C4678] text-[#8BB8FF]'
-                  : 'bg-[#14171D] border-[#252934] text-[#6E7687]'
+                  : 'obs-control text-[#6E7687]'
               }`}
               title="Bật / Tắt giọng nói đếm nhịp"
             >
@@ -783,7 +790,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
               <button
                 type="button"
                 onClick={() => void startCaptureFlow()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl obs-btn-primary font-bold text-xs sm:text-sm cursor-pointer"
+                className="h-9 inline-flex items-center gap-2 px-4 rounded-xl obs-btn-primary font-bold text-xs sm:text-[13px] cursor-pointer"
               >
                 <Camera className="w-4 h-4" aria-hidden="true" />
                 Bật Camera (5s + 5s)
@@ -795,7 +802,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                   onClick={() => {
                     recalibrateRequestRef.current = true;
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#161920] border border-[#2A303E] text-[#D3D8E3] font-bold text-xs hover:text-white cursor-pointer"
+                  className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl obs-control text-[#D3D8E3] font-semibold text-xs hover:text-white cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   Khóa mốc 0
@@ -803,7 +810,7 @@ export const DataCollectorStudio: React.FC<DataCollectorStudioProps> = ({
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#341620] border border-[#722A3F] text-[#FDA4AF] font-bold text-xs sm:text-sm cursor-pointer"
+                  className="h-9 inline-flex items-center gap-2 px-4 rounded-xl bg-[#341620] border border-[#722A3F] text-[#FDA4AF] font-bold text-xs sm:text-[13px] cursor-pointer"
                 >
                   <Square className="w-4 h-4" aria-hidden="true" />
                   Dừng Camera

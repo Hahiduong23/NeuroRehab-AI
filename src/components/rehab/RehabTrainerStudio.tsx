@@ -64,6 +64,9 @@ import type {
   TrainingShiftRecord,
 } from '../../types/rehab';
 import type { CollectorStage } from '../CollectorCanvas';
+import { CustomDropdown } from '../ui/CustomDropdown';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { StepCard } from '../ui/StepCard';
 import { VietnameseVoiceCoach } from '../VoiceCoach';
 import { RehabCanvas } from './RehabCanvas';
 
@@ -625,131 +628,161 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
     <div className="space-y-4">
       <video ref={videoRef} playsInline muted className="hidden" />
 
-      {/* 1. SINGLE HORIZONTAL CA TẬP ROADMAP BAR (Real Today Date + Ca 1, Ca 2... + 5 Proposed Exercises) */}
+      {/* 1. HARMONIOUS 5-COLUMN CA TẬP STEP CARD BAR */}
       <section
         aria-label="Lộ trình ca tập hôm nay"
-        className="obs-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+        className="obs-card rounded-2xl p-3.5 space-y-3"
       >
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Today's Ca Switcher + Dot Progress */}
-          <div className="flex items-center gap-2 pr-2.5 mr-1 border-r border-[#232734]">
+        {/* Top Progress Header + New Shift Action */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
             {todayShifts.length > 1 ? (
-              <select
-                aria-label="Chọn ca tập trong ngày hôm nay"
+              <CustomDropdown
+                ariaLabel="Chọn ca tập trong ngày hôm nay"
+                size="sm"
                 value={activeShift.shiftId}
-                onChange={(e) => onSelectShift(e.target.value)}
-                className="bg-[#151A26] border border-[#2B3752] text-[#8BB8FF] rounded-lg px-2 py-1 text-xs font-extrabold cursor-pointer"
-              >
-                {todayShifts.map((sh) => {
+                onChange={(nextId) => onSelectShift(nextId)}
+                menuWidthClass="min-w-[12rem]"
+                options={todayShifts.map((sh) => {
                   const doneCount = sh.items.filter((i) =>
                     sh.completedExerciseIds.includes(i.exerciseId)
                   ).length;
-                  return (
-                    <option key={sh.shiftId} value={sh.shiftId}>
-                      Ca {sh.caNumber} ({doneCount}/{sh.items.length})
-                    </option>
-                  );
+                  return {
+                    value: sh.shiftId,
+                    label: `Ca ${sh.caNumber}`,
+                    badge: `${doneCount}/${sh.items.length}`,
+                  };
                 })}
-              </select>
+              />
             ) : (
-              <span className="text-xs font-extrabold text-white whitespace-nowrap">
-                Ca {activeShift.caNumber}
-              </span>
+              <div className="inline-flex items-center gap-2">
+                <span className="text-xs font-bold text-[#F5F7FB] tracking-tight">
+                  Ca {activeShift.caNumber}
+                </span>
+                <span className="text-xs font-mono font-semibold text-[#8B93A4]">
+                  · <strong className="text-[#6EE7B7]">{completedInShiftCount}</strong>/
+                  {activeShift.items.length} hoàn thành
+                </span>
+              </div>
             )}
-            <span className="flex items-center gap-1" aria-hidden="true">
+
+            {/* 5-Segment Progress Bar (replaces redundant dots + repeated text) */}
+            <div
+              role="progressbar"
+              aria-label="Tiến độ hoàn thành ca tập"
+              aria-valuemin={0}
+              aria-valuemax={activeShift.items.length}
+              aria-valuenow={completedInShiftCount}
+              className="flex items-center gap-1.5 flex-1 min-w-[110px] max-w-[220px]"
+            >
               {activeShift.items.map((it) => {
                 const done = activeShift.completedExerciseIds.includes(it.exerciseId);
+                const selected = !isWeeklyAssessment && exerciseId === it.exerciseId;
                 return (
                   <span
                     key={it.exerciseId}
-                    className={`w-2 h-2 rounded-full ${
-                      done ? 'bg-[#34D399]' : 'bg-[#2A303E]'
+                    className={`h-1.5 flex-1 rounded-full transition-all ${
+                      done
+                        ? 'bg-[#34D399] shadow-[0_0_8px_rgba(52,211,153,0.4)]'
+                        : selected
+                          ? 'bg-[#7CA8FA]/75'
+                          : 'bg-[#252A37]'
                     }`}
                   />
                 );
               })}
-            </span>
-            <span className="text-xs font-mono font-bold text-[#6EE7B7]">
-              {completedInShiftCount}/{activeShift.items.length}
-            </span>
+            </div>
+
+            {!isWeeklyAssessment &&
+              !activeShift.items.some((it) => it.exerciseId === exerciseId) && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#182236] border border-[#2F4775] text-[#9EC3FF]">
+                  Bài bổ sung: {exerciseId} · {SHORT_EX_NAMES[exerciseId]}
+                </span>
+              )}
+
+            {isWeeklyAssessment && (
+              <button
+                type="button"
+                onClick={() => onToggleWeeklyAssessment(false)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border bg-[#241B38] border-[#6D47C7] text-[#DDD6FE] cursor-pointer"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Đánh giá tuần</span>
+                <X className="w-3 h-3 opacity-75" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
-          {/* 5 Compact Proposed Exercise Chips for this Ca */}
-          {activeShift.items.map((item) => {
-            const done = activeShift.completedExerciseIds.includes(item.exerciseId);
-            const active = !isWeeklyAssessment && exerciseId === item.exerciseId;
-
-            return (
-              <button
-                key={item.exerciseId}
-                type="button"
-                onClick={() => {
-                  onSelectExercise(item.exerciseId);
-                  onToggleWeeklyAssessment(false);
-                }}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'obs-nav-active'
-                    : done
-                      ? 'bg-[#10241B] border-[#1F4A36] text-[#6EE7B7] hover:border-[#2E6B4F]'
-                      : 'bg-[#14171E] border-[#242834] text-[#B5BDCE] hover:text-white hover:border-[#373E52]'
-                }`}
-              >
-                {done && <Check className="w-3.5 h-3.5 text-[#34D399]" />}
-                <span>{item.exerciseId}</span>
-                <span className="hidden lg:inline font-medium opacity-80">
-                  {SHORT_EX_NAMES[item.exerciseId]}
-                </span>
-                {!done && item.reason === 'remedial' && (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#351621] text-[#FDA4AF]">
-                    +{item.carryOverReps}
-                  </span>
-                )}
-                {!done && item.reason === 'supplementary' && (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#2E2212] text-[#FCD34D]">
-                    Bổ trợ
-                  </span>
-                )}
-              </button>
-            );
-          })}
-
-          {isWeeklyAssessment && (
+          {/* Right: Clear + Ca N+1 Action with Explicit Helper Note when Locked */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {!canCreateNewShift && (
+              <span className="hidden md:inline text-[11px] text-[#7D8597]">
+                Hoàn thành ≥ 1 bài để mở Ca {(latestShift?.caNumber ?? 1) + 1}
+              </span>
+            )}
             <button
               type="button"
-              onClick={() => onToggleWeeklyAssessment(false)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border bg-[#241B38] border-[#6D47C7] text-[#DDD6FE] cursor-pointer whitespace-nowrap"
+              aria-disabled={!canCreateNewShift}
+              onClick={() => {
+                if (!canCreateNewShift) return;
+                void onStartNewShift();
+              }}
+              className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap transition-all ${
+                !canCreateNewShift
+                  ? 'bg-[#141821] border border-[#262C3B] text-[#838C9E] cursor-not-allowed'
+                  : allShiftDone
+                    ? 'obs-btn-primary font-bold cursor-pointer'
+                    : 'bg-[#172136] hover:bg-[#1E2B46] border border-[#344F82] text-[#A6C8FF] cursor-pointer'
+              }`}
+              title={
+                !canCreateNewShift
+                  ? `Hoàn thành ít nhất 1 bài trong Ca ${latestShift?.caNumber ?? 1} để mở Ca ${(latestShift?.caNumber ?? 1) + 1}`
+                  : `Mở Ca ${(latestShift?.caNumber ?? 1) + 1} ngay trong hôm nay với mức cấp độ & bài tập bù cập nhật`
+              }
             >
-              <ClipboardCheck className="w-3.5 h-3.5" />
-              Đánh giá tuần
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ca {(latestShift?.caNumber ?? 1) + 1}</span>
             </button>
-          )}
+          </div>
         </div>
 
-        {/* Start New Ca inside TODAY's Real Date */}
-        <button
-          type="button"
-          disabled={!canCreateNewShift}
-          onClick={() => void onStartNewShift()}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
-            !canCreateNewShift
-              ? 'bg-[#13151B] border border-[#222631] text-[#586071] cursor-not-allowed'
-              : allShiftDone
-                ? 'obs-btn-primary cursor-pointer'
-                : 'bg-[#151B29] hover:bg-[#1C2538] border border-[#273552] text-[#8BB8FF] cursor-pointer'
-          }`}
-          title={
-            !canCreateNewShift
-              ? 'Hoàn thành ít nhất 1 bài trong ca hiện tại để mở thêm Ca tập mới'
-              : `Mở Ca ${(latestShift?.caNumber ?? 1) + 1} ngay trong hôm nay với phác đồ cập nhật mới nhất`
-          }
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Ca {(latestShift?.caNumber ?? 1) + 1}</span>
-        </button>
+        {/* Equal-Width 5-Column Step Cards (smooth horizontal scroll on compact screens) */}
+        <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
+          <div className="grid grid-cols-5 gap-2.5 min-w-[620px]">
+            {activeShift.items.map((item, idx) => {
+              const done = activeShift.completedExerciseIds.includes(item.exerciseId);
+              const selected = !isWeeklyAssessment && exerciseId === item.exerciseId;
+              const itemLevel = exerciseStates[item.exerciseId]?.currentLevel ?? item.level;
+              const badgeText =
+                item.reason === 'remedial' && item.carryOverReps > 0
+                  ? `+${item.carryOverReps} rep`
+                  : item.reason === 'supplementary'
+                    ? 'Bổ trợ'
+                    : undefined;
+
+              return (
+                <StepCard
+                  key={item.exerciseId}
+                  stepNumber={idx + 1}
+                  code={item.exerciseId}
+                  shortName={SHORT_EX_NAMES[item.exerciseId]}
+                  subMeta={`Cấp ${itemLevel} · ${item.totalTargetReps} rep`}
+                  isSelected={selected}
+                  isCompleted={done}
+                  badgeText={badgeText}
+                  badgeTone={item.reason === 'supplementary' ? 'supplementary' : 'remedial'}
+                  onClick={() => {
+                    onSelectExercise(item.exerciseId);
+                    onToggleWeeklyAssessment(false);
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
       </section>
 
-      {/* 2. COMPACT ACTION ROW: Active Exercise & Single Target Line | Safety Checkbox + ⚙ Options + Primary CTA */}
+      {/* 2. COMPACT ACTION ROW: Active Exercise & Single Target Line | Unified 36px Controls */}
       <section className="flex flex-wrap items-center justify-between gap-3 px-0.5">
         <div>
           <h2 className="text-lg sm:text-xl font-bold text-[#F5F7FB] leading-tight">
@@ -759,15 +792,16 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             {isWeeklyAssessment ? 'Đánh giá tuần' : REHAB_LEVELS[activeLevel].nameVi} ·{' '}
             <strong className="text-[#D3D8E3]">≥ {targetAngleDeg}°</strong> ·{' '}
             <strong className="text-[#8BB8FF]">AI ≥ {minTechScorePct}%</strong> · Mục tiêu{' '}
-            <strong className="text-[#D3D8E3]">{targetReps} rep</strong> ({side === 'right' ? 'Bên Phải' : 'Bên Trái'})
+            <strong className="text-[#D3D8E3]">{targetReps} rep</strong> (
+            {side === 'right' ? 'Bên phải' : 'Bên trái'})
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Compact Inline Safety Check */}
+          {/* Compact Inline Safety Check (36px height) */}
           <label
             title="Không chóng mặt, không đau ngực, dùng ghế tựa chắc chắn sát tường; dừng ngay nếu đau ≥ 7/10"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#13161D] border border-[#232836] text-[11px] font-semibold text-[#A8B0C0] cursor-pointer select-none"
+            className="h-9 inline-flex items-center gap-2 px-3 rounded-xl obs-control text-xs font-medium text-[#C5CCD9] cursor-pointer select-none"
           >
             <input
               type="checkbox"
@@ -778,76 +812,83 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             <span>Đã kiểm tra an toàn</span>
           </label>
 
-          {/* ⚙ Single Options Popover */}
+          {/* ⚙ Single Options Popover (36px height) */}
           <div ref={optionsPopoverRef} className="relative">
             <button
               type="button"
               aria-label="Tuỳ chọn tập luyện"
               aria-expanded={showOptionsPopover}
               onClick={() => setShowOptionsPopover((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
-                showOptionsPopover
-                  ? 'bg-[#1D283E] border-[#3B5998] text-[#8BB8FF]'
-                  : 'bg-[#14171E] border-[#252935] text-[#B8C0D0] hover:text-white'
+              className={`h-9 inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+                showOptionsPopover ? 'obs-control obs-control-open text-[#A6C8FF]' : 'obs-control text-[#C8CFDC]'
               }`}
             >
-              <Settings2 className="w-3.5 h-3.5" />
+              <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Tuỳ chọn</span>
             </button>
 
             {showOptionsPopover && (
-              <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-[#14171F] border border-[#2A303E] shadow-2xl p-4 z-50 space-y-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="opt-side" className="text-[#9BA3B5] font-semibold">
-                    Bên tập:
-                  </label>
-                  <select
-                    id="opt-side"
+              <div className="obs-popover-menu absolute right-0 mt-2 w-80 rounded-2xl p-4 z-50 space-y-3.5 text-xs">
+                <div className="space-y-1.5">
+                  <span id="opt-side-lbl" className="block text-[11px] font-medium text-[#8B93A4]">
+                    Bên tập hiện tại
+                  </span>
+                  <SegmentedControl
+                    ariaLabelledBy="opt-side-lbl"
+                    size="sm"
+                    fullWidth
                     value={side}
-                    onChange={(e) => setSide(e.target.value as ActiveSide)}
-                    className="obs-input rounded-lg px-2.5 py-1 text-xs font-bold"
-                  >
-                    <option value="right">Bên Phải</option>
-                    <option value="left">Bên Trái</option>
-                  </select>
+                    onChange={(next) => setSide(next)}
+                    options={[
+                      { value: 'right', label: 'Bên phải' },
+                      { value: 'left', label: 'Bên trái' },
+                    ]}
+                  />
                 </div>
 
                 {!isWeeklyAssessment && (
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="opt-level" className="text-[#9BA3B5] font-semibold">
-                      Cấp độ:
-                    </label>
-                    <select
-                      id="opt-level"
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span id="opt-lv-lbl" className="text-[11px] font-medium text-[#8B93A4]">
+                        Cấp độ bài tập
+                      </span>
+                      <span className="text-[11px] font-mono text-[#8BB8FF]">
+                        AI ≥ {REHAB_LEVELS[activeLevel].minTechScorePct}%
+                      </span>
+                    </div>
+                    <SegmentedControl
+                      ariaLabelledBy="opt-lv-lbl"
+                      size="sm"
+                      fullWidth
                       value={activeLevel}
-                      onChange={(e) => setManualLevelOverride(Number(e.target.value) as RehabLevel)}
-                      className="obs-input rounded-lg px-2.5 py-1 text-xs font-bold text-[#8BB8FF]"
-                    >
-                      {([1, 2, 3, 4] as RehabLevel[]).map((lv) => (
-                        <option key={lv} value={lv}>
-                          Cấp {lv} (AI ≥ {REHAB_LEVELS[lv].minTechScorePct}%)
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(lv) => setManualLevelOverride(lv)}
+                      options={([1, 2, 3, 4] as RehabLevel[]).map((lv) => ({
+                        value: lv,
+                        label: `Cấp ${lv}`,
+                        title: `Cấp ${lv} — Yêu cầu AI ≥ ${REHAB_LEVELS[lv].minTechScorePct}%`,
+                      }))}
+                    />
                   </div>
                 )}
 
-                <div className="flex items-center justify-between">
-                  <label htmlFor="opt-pose" className="text-[#9BA3B5] font-semibold">
-                    Khung xương:
-                  </label>
-                  <select
-                    id="opt-pose"
+                <div className="space-y-1.5">
+                  <span id="opt-pose-lbl" className="block text-[11px] font-medium text-[#8B93A4]">
+                    Độ chi tiết khung xương
+                  </span>
+                  <SegmentedControl
+                    ariaLabelledBy="opt-pose-lbl"
+                    size="sm"
+                    fullWidth
                     value={modelVariant}
-                    onChange={(e) => setModelVariant(e.target.value as PoseModelVariant)}
-                    className="obs-input rounded-lg px-2.5 py-1 text-xs font-semibold"
-                  >
-                    <option value="full">Full (Chuẩn)</option>
-                    <option value="lite">Lite (Nhanh)</option>
-                  </select>
+                    onChange={(v) => setModelVariant(v)}
+                    options={[
+                      { value: 'full', label: 'Full (Chuẩn)' },
+                      { value: 'lite', label: 'Lite (Nhanh)' },
+                    ]}
+                  />
                 </div>
 
-                <div className="pt-2 border-t border-[#222733] space-y-2">
+                <div className="pt-2.5 border-t border-[#222838] space-y-2">
                   <label className="flex items-center justify-between cursor-pointer text-[#D3D8E3]">
                     <span>Lật gương video</span>
                     <input
@@ -860,7 +901,11 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
 
                   <label className="flex items-center justify-between cursor-pointer text-[#D3D8E3]">
                     <span className="inline-flex items-center gap-1.5">
-                      {voiceEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#8BB8FF]" /> : <VolumeX className="w-3.5 h-3.5 text-[#687082]" />}
+                      {voiceEnabled ? (
+                        <Volume2 className="w-3.5 h-3.5 text-[#8BB8FF]" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 text-[#687082]" />
+                      )}
                       Giọng nói tiếng Việt
                     </span>
                     <input
@@ -883,7 +928,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 </div>
 
                 {restedExercise && (
-                  <div className="pt-2 border-t border-[#222733]">
+                  <div className="pt-2.5 border-t border-[#222838]">
                     <button
                       type="button"
                       onClick={() => {
@@ -891,9 +936,10 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                         onToggleWeeklyAssessment(false);
                         setShowOptionsPopover(false);
                       }}
-                      className="w-full py-1.5 px-2.5 rounded-lg bg-[#1A1E28] hover:bg-[#232938] text-[11px] text-[#9BA3B5] hover:text-white text-left cursor-pointer"
+                      className="w-full py-2 px-3 rounded-xl bg-[#191E2A] hover:bg-[#212838] border border-[#2A3142] text-xs text-[#C5CCD9] hover:text-white text-left cursor-pointer transition-colors"
                     >
-                      Mở bài tập bổ sung: <strong>{restedExercise.code}</strong> ({SHORT_EX_NAMES[restedExercise.id]})
+                      Mở bài tập bổ sung: <strong className="text-[#9EC3FF]">{restedExercise.code}</strong> (
+                      {SHORT_EX_NAMES[restedExercise.id]})
                     </button>
                   </div>
                 )}
@@ -901,13 +947,13 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
             )}
           </div>
 
-          {/* Primary Camera / Save Buttons */}
+          {/* Primary Camera / Save Buttons (Unified 36px height) */}
           {stage === 'STOPPED' ? (
             <button
               type="button"
               disabled={!aeEngine}
               onClick={() => void startLiveRehab()}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl obs-btn-primary disabled:opacity-40 font-bold text-xs sm:text-sm cursor-pointer"
+              className="h-9 inline-flex items-center gap-2 px-4 rounded-xl obs-btn-primary disabled:opacity-40 font-bold text-xs sm:text-[13px] cursor-pointer"
             >
               <Camera className="w-4 h-4" aria-hidden="true" />
               Bật Camera
@@ -919,7 +965,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 onClick={() => {
                   recalibrateRequestRef.current = true;
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161920] hover:bg-[#1E222C] border border-[#2A303E] text-[#D3D8E3] font-bold text-xs cursor-pointer"
+                className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl obs-control text-[#D3D8E3] font-semibold text-xs cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 Khóa mốc 0
@@ -927,7 +973,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
               <button
                 type="button"
                 onClick={stopCamera}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#341620] hover:bg-[#481D2B] border border-[#722A3F] text-[#FDA4AF] font-bold text-xs cursor-pointer"
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[#341620] hover:bg-[#481D2B] border border-[#722A3F] text-[#FDA4AF] font-bold text-xs cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5" aria-hidden="true" />
                 Dừng
@@ -942,7 +988,7 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
                 stopCamera();
                 setShowFinishDialog(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#143024] hover:bg-[#1A4231] border border-[#2B6E51] text-[#6EE7B7] font-extrabold text-xs sm:text-sm cursor-pointer"
+              className="h-9 inline-flex items-center gap-1.5 px-4 rounded-xl bg-[#143024] hover:bg-[#1A4231] border border-[#2B6E51] text-[#6EE7B7] font-bold text-xs sm:text-[13px] cursor-pointer"
             >
               <Save className="w-4 h-4" aria-hidden="true" />
               Lưu buổi ({sessionReps.length}/{targetReps})

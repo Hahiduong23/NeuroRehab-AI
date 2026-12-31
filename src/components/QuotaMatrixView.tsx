@@ -37,6 +37,7 @@ import type {
   RecordedRepSample,
   SampleLabel,
 } from '../types/dataset';
+import { CustomDropdown } from './ui/CustomDropdown';
 
 interface QuotaMatrixViewProps {
   samples: RecordedRepSample[];
@@ -137,25 +138,26 @@ export const QuotaMatrixView: React.FC<QuotaMatrixViewProps> = ({
     <div className="space-y-5">
       {/* Top Stats & Export Toolbar */}
       <div className="obs-card rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <label htmlFor="subject-filter" className="text-xs font-bold uppercase text-[#8B93A4]">
-              Tình nguyện viên:
-            </label>
-            <select
-              id="subject-filter"
-              value={filterSubject}
-              onChange={(e) => setFilterSubject(e.target.value)}
-              className="obs-input rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
-            >
-              <option value="ALL">Tất cả tình nguyện viên ({uniqueSubjects.length} người)</option>
-              {uniqueSubjects.map((sub) => (
-                <option key={sub} value={sub}>
-                  Mã {sub} ({samples.filter((s) => s.subjectId === sub).length} mẫu)
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <CustomDropdown
+            ariaLabel="Lọc theo tình nguyện viên"
+            prefixLabel="Tình nguyện viên"
+            value={filterSubject}
+            onChange={(next) => setFilterSubject(next)}
+            menuWidthClass="min-w-[17rem]"
+            options={[
+              {
+                value: 'ALL',
+                label: `Tất cả tình nguyện viên (${uniqueSubjects.length} người)`,
+                shortLabel: `Tất cả (${uniqueSubjects.length} người)`,
+              },
+              ...uniqueSubjects.map((sub) => ({
+                value: sub,
+                label: `Mã ${sub}`,
+                badge: `${samples.filter((s) => s.subjectId === sub).length} mẫu`,
+              })),
+            ]}
+          />
 
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -167,7 +169,7 @@ export const QuotaMatrixView: React.FC<QuotaMatrixViewProps> = ({
                   filterSubject === 'ALL' ? 'neurorehab_full_dataset' : `neurorehab_${filterSubject}`
                 )
               }
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold obs-btn-primary disabled:opacity-35 cursor-pointer"
+              className="h-9 inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-bold obs-btn-primary disabled:opacity-35 cursor-pointer"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
               Xuất JSON ({filtered.length} mẫu)
@@ -177,13 +179,13 @@ export const QuotaMatrixView: React.FC<QuotaMatrixViewProps> = ({
               type="button"
               disabled={filtered.length === 0}
               onClick={() => exportDatasetCsv(filtered)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-[#22523D] bg-[#122B20] text-[#6EE7B7] hover:bg-[#183A2B] disabled:opacity-35 cursor-pointer"
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-bold border border-[#22523D] bg-[#122B20] text-[#6EE7B7] hover:bg-[#183A2B] disabled:opacity-35 cursor-pointer"
             >
               <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
               Xuất CSV
             </button>
 
-            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#3B3066] bg-[#1F1B33] text-[#C4B5FD] text-xs font-bold hover:bg-[#2A2445] cursor-pointer">
+            <label className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-[#3B3066] bg-[#1F1B33] text-[#C4B5FD] text-xs font-bold hover:bg-[#2A2445] cursor-pointer">
               <Upload className="w-4 h-4" aria-hidden="true" />
               Gộp JSON
               <input
@@ -199,7 +201,7 @@ export const QuotaMatrixView: React.FC<QuotaMatrixViewProps> = ({
               type="button"
               disabled={busy || samples.length === 0}
               onClick={() => void handleRecompute()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2A303E] bg-[#161920] text-[#C7CDD9] text-xs font-bold hover:text-white cursor-pointer"
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl obs-control text-[#C7CDD9] text-xs font-semibold hover:text-white cursor-pointer"
               title="Tính lại ma trận 32×16 từ 33 điểm thô"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -211,7 +213,7 @@ export const QuotaMatrixView: React.FC<QuotaMatrixViewProps> = ({
                 type="button"
                 onClick={() => void handleClearAll()}
                 aria-label="Xóa toàn bộ mẫu dữ liệu"
-                className="p-2 rounded-xl border border-[#6E273B] bg-[#2E131B] text-[#FDA4AF] hover:bg-[#3F1925] cursor-pointer"
+                className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-[#6E273B] bg-[#2E131B] text-[#FDA4AF] hover:bg-[#3F1925] cursor-pointer"
                 title="Xóa hết dữ liệu trình duyệt"
               >
                 <Trash2 className="w-4 h-4" />

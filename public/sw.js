@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v11 — Sticky centered left rail & clinical copy polish */
-const CACHE_NAME = 'neurorehab-ai-v11';
+/* NeuroRehab AI Service Worker v12 — Unified Precision Obsidian Controls & 5-Column Ca Tập Step Bar */
+const CACHE_NAME = 'neurorehab-ai-v12';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

@@ -20,6 +20,7 @@ import {
   Layers,
   Play,
   Printer,
+  RotateCcw,
   Timer,
   Trash2,
   TrendingUp,
@@ -45,6 +46,8 @@ import type {
   RehabSessionRecord,
   TrainingShiftRecord,
 } from '../../types/rehab';
+import { CustomDropdown, type DropdownOption } from '../ui/CustomDropdown';
+import { SegmentedControl } from '../ui/SegmentedControl';
 
 interface RecoveryDashboardViewProps {
   profile: PatientProfile;
@@ -104,6 +107,24 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
 }) => {
   const [filterExercise, setFilterExercise] = useState<'ALL' | ExerciseId>('ALL');
   const [filterMode, setFilterMode] = useState<'all' | 'daily' | 'weekly'>('all');
+  const hasActiveFilter = filterExercise !== 'ALL' || filterMode !== 'all';
+
+  const exerciseFilterOptions = useMemo<DropdownOption<'ALL' | ExerciseId>[]>(() => {
+    return [
+      {
+        value: 'ALL',
+        label: 'Tất cả 6 bài tập',
+        shortLabel: 'Tất cả 6 bài',
+      },
+      ...EXERCISE_LIST.map((ex) => ({
+        value: ex.id,
+        label: `${ex.code} — ${ex.nameVi}`,
+        shortLabel: `${ex.code} · ${ex.nameVi.split('(')[0].trim()}`,
+        dotColor: ex.category === 'upper' ? '#7CA8FA' : '#34D399',
+        group: ex.category === 'upper' ? 'Chi trên (Ngồi ghế)' : 'Chi dưới & Thăng bằng',
+      })),
+    ];
+  }, []);
 
   const filteredSessions = useMemo(() => {
     return sessions.filter((s) => {
@@ -252,54 +273,89 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Single Header + Single Filter Bar */}
-      <section className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F5F7FB]">
-            Tiến Độ Phục Hồi
-          </h2>
-          <p className="text-xs text-[#8B93A4] mt-0.5">
-            {sessions.length > 0
-              ? `${filteredSessions.length} buổi · ${kpis?.totalReps ?? 0} rep thực tế · ${profile.patientCode} (${profile.affectedSide === 'right' ? 'Bên Phải' : 'Bên Trái'})`
-              : `Chưa có buổi tập nào · ${profile.patientCode} (${profile.affectedSide === 'right' ? 'Bên Phải' : 'Bên Trái'})`}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 no-print">
-          <select
-            aria-label="Lọc theo động tác"
-            value={filterExercise}
-            onChange={(e) => setFilterExercise(e.target.value as 'ALL' | ExerciseId)}
-            className="obs-input rounded-xl px-3 py-1.5 text-xs font-semibold"
-          >
-            <option value="ALL">Tất cả 6 bài</option>
-            {EXERCISE_LIST.map((ex) => (
-              <option key={ex.id} value={ex.id}>
-                {ex.code} — {ex.nameVi}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Lọc theo loại buổi tập"
-            value={filterMode}
-            onChange={(e) => setFilterMode(e.target.value as 'all' | 'daily' | 'weekly')}
-            className="obs-input rounded-xl px-3 py-1.5 text-xs font-semibold"
-          >
-            <option value="all">Mọi buổi</option>
-            <option value="daily">Hằng ngày</option>
-            <option value="weekly">Đánh giá tuần</option>
-          </select>
+      {/* Header + Unified Precision Filter Toolbar */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F5F7FB]">
+              Tiến Độ Phục Hồi
+            </h2>
+            <p className="text-xs text-[#8B93A4] mt-0.5">
+              {sessions.length > 0
+                ? `Hồ sơ ${profile.patientCode} (${profile.affectedSide === 'right' ? 'Bên phải' : 'Bên trái'}) · ${kpis?.totalReps ?? 0} lượt tập thực tế`
+                : `Chưa có buổi tập nào · Hồ sơ ${profile.patientCode} (${profile.affectedSide === 'right' ? 'Bên phải' : 'Bên trái'})`}
+            </p>
+          </div>
 
           <button
             type="button"
             onClick={() => window.print()}
             disabled={sessions.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl obs-btn-primary disabled:opacity-35 text-xs font-bold cursor-pointer"
+            className="no-print h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl obs-btn-primary disabled:opacity-35 text-xs sm:text-[13px] font-bold cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" aria-hidden="true" />
             Xuất PDF
           </button>
+        </div>
+
+        {/* Cohesive Obsidian Filter Strip */}
+        <div className="no-print obs-card rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CustomDropdown
+              ariaLabel="Lọc theo bài tập"
+              prefixLabel="Bài tập"
+              value={filterExercise}
+              onChange={(next) => setFilterExercise(next)}
+              options={exerciseFilterOptions}
+              menuWidthClass="min-w-[18rem]"
+            />
+
+            <span className="hidden sm:inline-block w-px h-5 bg-[#232836]" aria-hidden="true" />
+
+            <div className="flex items-center gap-2">
+              <span
+                id="filter-session-type-lbl"
+                className="hidden md:inline text-[11px] font-medium text-[#7F889B]"
+              >
+                Loại buổi:
+              </span>
+              <SegmentedControl
+                ariaLabel="Lọc theo loại buổi tập"
+                value={filterMode}
+                onChange={(next) => setFilterMode(next)}
+                options={[
+                  { value: 'all', label: 'Tất cả' },
+                  { value: 'daily', label: 'Hằng ngày' },
+                  { value: 'weekly', label: 'Đánh giá tuần' },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterExercise('ALL');
+                  setFilterMode('all');
+                }}
+                className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl obs-control text-xs font-medium text-[#9EC3FF] hover:text-white cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                Xoá lọc
+              </button>
+            )}
+            <span
+              aria-live="polite"
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl bg-[#10131A] border border-[#222734] text-xs text-[#8B93A4]"
+            >
+              <strong className="font-mono font-semibold text-[#EEF1F6]">
+                {filteredSessions.length}
+              </strong>
+              <span>buổi</span>
+            </span>
+          </div>
         </div>
       </section>
 
@@ -326,8 +382,21 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
           </button>
         </section>
       ) : filteredSessions.length === 0 ? (
-        <section className="obs-card rounded-2xl p-6 text-center text-xs text-[#8B93A4]">
-          Không có buổi tập nào khớp bộ lọc.
+        <section className="obs-card rounded-2xl p-6 text-center space-y-2.5">
+          <p className="text-xs text-[#8B93A4]">Không có buổi tập nào khớp bộ lọc đang chọn.</p>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterExercise('ALL');
+                setFilterMode('all');
+              }}
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl obs-control text-xs font-medium text-[#9EC3FF] hover:text-white cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              Xoá lọc để xem tất cả
+            </button>
+          )}
         </section>
       ) : (
         kpis && (

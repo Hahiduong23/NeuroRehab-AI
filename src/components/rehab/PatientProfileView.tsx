@@ -38,6 +38,7 @@ import type {
 } from '../../types/dataset';
 import type { PatientProfile } from '../../types/rehab';
 import type { CollectorStage } from '../CollectorCanvas';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import { VietnameseVoiceCoach } from '../VoiceCoach';
 import { RehabCanvas } from './RehabCanvas';
 
@@ -398,24 +399,34 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
         </div>
       )}
 
-      {/* Block 1: Patient Basic Info & Affected Side */}
+      {/* Block 1: Patient Basic Info & Affected Side (Unified 36px Grid) */}
       <section className="obs-card rounded-2xl p-5">
-        <form onSubmit={handleSaveBasicProfile} className="grid grid-cols-1 sm:grid-cols-4 gap-3.5 items-end">
-          <div>
-            <label htmlFor="patient-name" className="block text-xs font-semibold text-[#9BA3B5] mb-1.5">
+        <form
+          onSubmit={handleSaveBasicProfile}
+          className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-start"
+        >
+          <div className="sm:col-span-4">
+            <label
+              htmlFor="patient-name"
+              className="block text-[11px] font-medium text-[#8B93A4] mb-1.5"
+            >
               Họ và tên
             </label>
             <input
               id="patient-name"
               type="text"
+              autoComplete="name"
               value={patientName}
               onChange={(e) => setPatientName(e.target.value)}
-              className="w-full obs-input px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold"
+              className="h-9 w-full obs-input px-3 rounded-xl text-[13px] font-medium"
             />
           </div>
 
-          <div>
-            <label htmlFor="patient-code" className="block text-xs font-semibold text-[#9BA3B5] mb-1.5">
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="patient-code"
+              className="block text-[11px] font-medium text-[#8B93A4] mb-1.5"
+            >
               Mã hồ sơ
             </label>
             <input
@@ -423,32 +434,50 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
               type="text"
               value={patientCode}
               onChange={(e) => setPatientCode(e.target.value)}
-              className="w-full obs-input px-3 py-2 rounded-xl text-xs sm:text-sm font-mono font-bold uppercase"
+              className="h-9 w-full obs-input px-3 rounded-xl text-[13px] font-mono font-semibold uppercase"
             />
           </div>
 
-          <div>
-            <label htmlFor="affected-side" className="block text-xs font-semibold text-[#9BA3B5] mb-1.5">
-              Bên cần phục hồi
-            </label>
-            <select
-              id="affected-side"
-              value={affectedSide}
-              onChange={(e) => setAffectedSide(e.target.value as ActiveSide)}
-              className="w-full obs-input px-3 py-2 rounded-xl text-xs sm:text-sm font-bold"
+          <div className="sm:col-span-4">
+            <span
+              id="affected-side-label"
+              className="block text-[11px] font-medium text-[#8B93A4] mb-1.5"
             >
-              <option value="right">Bên Phải (đo bằng Trái)</option>
-              <option value="left">Bên Trái (đo bằng Phải)</option>
-            </select>
+              Bên cần phục hồi
+            </span>
+            <SegmentedControl
+              ariaLabelledBy="affected-side-label"
+              fullWidth
+              value={affectedSide}
+              onChange={(next) => setAffectedSide(next)}
+              options={[
+                { value: 'right', label: 'Bên phải' },
+                { value: 'left', label: 'Bên trái' },
+              ]}
+            />
+            <p className="mt-1.5 text-[11px] text-[#7F889B]">
+              Bên lành dùng để đo mốc:{' '}
+              <strong className="font-semibold text-[#9EC3FF]">
+                {affectedSide === 'right' ? 'Trái' : 'Phải'}
+              </strong>
+            </p>
           </div>
 
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl obs-btn-primary text-xs sm:text-sm font-bold cursor-pointer"
-          >
-            <Save className="w-4 h-4" aria-hidden="true" />
-            Lưu hồ sơ
-          </button>
+          <div className="sm:col-span-2">
+            <span
+              aria-hidden="true"
+              className="hidden sm:block text-[11px] font-medium opacity-0 mb-1.5 select-none"
+            >
+              Lưu
+            </span>
+            <button
+              type="submit"
+              className="h-9 w-full inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl obs-btn-primary text-[13px] font-bold cursor-pointer whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5" aria-hidden="true" />
+              Lưu hồ sơ
+            </button>
+          </div>
         </form>
       </section>
 

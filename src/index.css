@@ -86,13 +86,77 @@
 }
 
 .obs-input {
-  background: #0d0f13;
-  border: 1px solid #252934;
+  background: #12151b;
+  border: 1px solid #262b38;
   color: #eef1f6;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.obs-input:hover:not(:disabled) {
+  border-color: #363e52;
+  background: #151922;
 }
 .obs-input:focus {
   border-color: #7ca8fa;
+  box-shadow: 0 0 0 3px rgba(124, 168, 250, 0.14);
   outline: none;
+}
+
+/* Unified Precision Obsidian Form Controls (36px standard / 32px compact, 12px radius) */
+.obs-control {
+  background: #12151b;
+  border: 1px solid #262b38;
+  color: #eef1f6;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.obs-control:hover:not(:disabled) {
+  border-color: #363e52;
+  background: #151922;
+}
+.obs-control-open {
+  border-color: rgba(124, 168, 250, 0.58);
+  background: #151a24;
+  box-shadow: 0 0 0 3px rgba(124, 168, 250, 0.14);
+}
+
+.obs-segmented {
+  background: #0e1015;
+  border: 1px solid #242936;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.obs-segmented-active {
+  background: linear-gradient(
+    180deg,
+    rgba(74, 134, 247, 0.24) 0%,
+    rgba(33, 52, 88, 0.55) 100%
+  );
+  border: 1px solid rgba(124, 168, 250, 0.44);
+  color: #a6c8ff;
+  box-shadow:
+    0 2px 10px rgba(37, 99, 235, 0.18),
+    inset 0 1px 0 rgba(191, 219, 254, 0.16);
+}
+
+.obs-popover-menu {
+  background: linear-gradient(180deg, #161a24 0%, #12151e 100%);
+  border: 1px solid #2c3345;
+  box-shadow:
+    0 22px 48px -12px rgba(0, 0, 0, 0.88),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Native <dialog> scroll containment & obsidian backdrop */
