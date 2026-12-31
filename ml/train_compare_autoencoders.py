@@ -88,6 +88,37 @@ FEATURE_NAMES_19 = [
     "norm_peak_speed",
 ]
 
+# Task-Specific Anatomical Feature Mask (6 exercises x 19 features).
+# Zeros out task-irrelevant limbs (e.g. out-of-frame legs during seated UE exercises,
+# resting arms during LE exercises), self-occluded contralateral leg (other_knee in LE-01),
+# and monocular yaw/depth-sensitive horizontal XZ coordinates so real cross-session pose noise
+# cannot corrupt the encoder or trigger false joint-compensation errors.
+EXERCISE_ACTIVE_INDICES: Dict[str, List[int]] = {
+    # UE-01 (Seated Shoulder Flexion, 60-75 deg view): active arm angles, trunk, hike, vertical Y, tempo
+    "UE-01": [0, 1, 6, 7, 8, 11, 14, 16, 17, 18],
+    # UE-02 (Seated Shoulder Abduction, 0 deg view): active arm angles, trunk, hike, frontal XY, tempo
+    "UE-02": [0, 1, 6, 7, 8, 10, 11, 13, 14, 16, 17, 18],
+    # UE-03 (Seated Elbow Flexion, 0-75 deg view): active arm angles, trunk, hike, vertical Y, tempo
+    "UE-03": [0, 1, 6, 7, 8, 11, 14, 16, 17, 18],
+    # LE-01 (Seated Single-Leg Knee Extension): active leg angles, trunk, pelvis, vertical Y, tempo
+    # Explicitly masks occluded contralateral other_knee (5), resting arms (0,1,4,8), and yaw-sensitive XZ
+    "LE-01": [2, 3, 6, 7, 9, 11, 14, 16, 17, 18],
+    # LE-02 (Sit-to-Stand 5xSTS): bilateral leg angles (2,3,5), trunk, pelvis, vertical Y, tempo
+    "LE-02": [2, 3, 5, 6, 7, 9, 11, 14, 16, 17, 18],
+    # LE-03 (Standing Hip Abduction, 0 deg view): active leg angles, trunk, pelvis, frontal XY, tempo
+    "LE-03": [2, 3, 6, 7, 9, 10, 11, 13, 14, 16, 17, 18],
+}
+
+EXERCISE_FEATURE_MASK = np.zeros((NUM_EXERCISES, NUM_FEATURES), dtype=np.float32)
+for _ei, _ex_code in enumerate(EX_IDS):
+    EXERCISE_FEATURE_MASK[_ei, EXERCISE_ACTIVE_INDICES[_ex_code]] = 1.0
+
+
+def apply_feature_mask(X: np.ndarray, ex_idx: np.ndarray) -> np.ndarray:
+    """Applies per-exercise anatomical feature mask (zeroes irrelevant/occluded limbs)."""
+    masks = EXERCISE_FEATURE_MASK[ex_idx][:, None, :]  # (N, 1, 19)
+    return (X * masks).astype(np.float32)
+
 
 def set_seed(seed: int = 42):
     np.random.seed(seed)
@@ -193,17 +224,22 @@ def augment_train_19(
                 x_sp = aug.time_warp(x_sp, rng)
 
             # 3. Anthropometric scale & residual yaw jitter
-            x_sp = aug.anthropometry(x_sp, rng, yaw_deg=4.0)
+            x_sp = aug.anthropometry(x_sp, rng, yaw_deg=6.0)
 
-            # 4. Natural posture variation + sensor jitter (measured from real train reps)
-            x_sp = aug.posture_offset(x_sp, st.sigma_posture[e], rng)
+            # 4. Natural posture variation (with biomechanical cross-session floor) + joint/camera-pitch tolerance
+            posture_floor = np.array([0.05, 0.06, 0.06, 0.05], dtype=np.float32)
+            eff_sigma_posture = np.maximum(st.sigma_posture[e], posture_floor)
+            x_sp = aug.posture_offset(x_sp, eff_sigma_posture, rng)
+            # Mild natural joint-angle & vertical camera-pitch variation across sessions (+/-3 deg angle, +/-0.035 Y)
+            x_sp[:, :6] += rng.normal(0, 0.018, size=6)
+            x_sp[:, [11, 14]] += rng.normal(0, 0.035, size=2)
             x_sp = aug.sensor_noise(x_sp, st.noise_std[e], rng)
             x_sp = aug.clip_feats(x_sp)
 
             # 5. Physically coupled natural human tempo variation (faster rep -> shorter dur, higher speed)
-            tempo_scale = float(rng.uniform(0.84, 1.22))
-            hold_jitter = float(rng.uniform(0.80, 1.22))
-            spd_jitter = float(rng.uniform(0.88, 1.14)) / tempo_scale
+            tempo_scale = float(rng.uniform(0.82, 1.24))
+            hold_jitter = float(rng.uniform(0.78, 1.25))
+            spd_jitter = float(rng.uniform(0.86, 1.16)) / tempo_scale
             t_aug = np.array(
                 [
                     np.clip(t_vec[0] * tempo_scale, 0.12, 2.0),
@@ -222,8 +258,9 @@ def augment_train_19(
 
     X_all = np.concatenate(out_x, axis=0)
     ex_all = np.concatenate(out_ex, axis=0)
+    X_all = apply_feature_mask(X_all, ex_all)
     C_all = np.eye(NUM_EXERCISES, dtype=np.float32)[ex_all]
-    return X_all, C_all
+    return X_all, C_all, ex_all
 
 
 # ==============================================================================
@@ -325,12 +362,21 @@ def get_device() -> torch.device:
     return torch.device("cpu")
 
 
+def masked_mse_loss(recon: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Computes mean squared error strictly over task-relevant (mask=1) features."""
+    sq = ((recon - target) ** 2) * mask
+    denom = mask.sum(dim=(1, 2)).clamp(min=1.0) * target.size(1)
+    return (sq.sum(dim=(1, 2)) / denom).mean()
+
+
 def train_model(
     model: nn.Module,
     X_tr: np.ndarray,
     C_tr: np.ndarray,
+    ex_tr: np.ndarray,
     X_val: np.ndarray,
     C_val: np.ndarray,
+    ex_val: np.ndarray,
     epochs: int = 150,
     lr: float = 1.5e-3,
     batch_size: int = 32,
@@ -339,12 +385,18 @@ def train_model(
     model.to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=1e-4)
-    criterion = nn.MSELoss()
 
-    x_tr_t = torch.tensor(X_tr, device=device)
+    X_tr_m = apply_feature_mask(X_tr, ex_tr)
+    X_val_m = apply_feature_mask(X_val, ex_val)
+    M_tr = EXERCISE_FEATURE_MASK[ex_tr][:, None, :]
+    M_val = EXERCISE_FEATURE_MASK[ex_val][:, None, :]
+
+    x_tr_t = torch.tensor(X_tr_m, device=device)
     c_tr_t = torch.tensor(C_tr, device=device)
-    x_val_t = torch.tensor(X_val, device=device)
+    m_tr_t = torch.tensor(M_tr, device=device)
+    x_val_t = torch.tensor(X_val_m, device=device)
     c_val_t = torch.tensor(C_val, device=device)
+    m_val_t = torch.tensor(M_val, device=device)
 
     best_val = float("inf")
     best_state = None
@@ -358,7 +410,7 @@ def train_model(
             idx = perm[i : i + batch_size]
             opt.zero_grad()
             recon = model(x_tr_t[idx], c_tr_t[idx])
-            loss = criterion(recon, x_tr_t[idx])
+            loss = masked_mse_loss(recon, x_tr_t[idx], m_tr_t[idx])
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
             opt.step()
@@ -368,7 +420,7 @@ def train_model(
         model.eval()
         with torch.no_grad():
             val_recon = model(x_val_t, c_val_t)
-            val_loss = float(criterion(val_recon, x_val_t).item())
+            val_loss = float(masked_mse_loss(val_recon, x_val_t, m_val_t).item())
 
         history["train_loss"].append(float(np.mean(batch_losses)))
         history["val_loss"].append(val_loss)
@@ -384,12 +436,14 @@ def train_model(
     return history
 
 
-def compute_group_localization(err_per_feat: np.ndarray, val_feat_scale: np.ndarray) -> Tuple[str, Dict[str, float]]:
+def compute_group_localization(
+    err_per_feat: np.ndarray, val_feat_scale: np.ndarray, feat_mask: np.ndarray
+) -> Tuple[str, Dict[str, float]]:
     """
     Standardized residual per biomechanical group (normalized by clean validation MSE per feature)
-    so high-variance limb coordinates never drown out trunk or joint compensations.
+    strictly over active (masked-in) anatomical features so occluded/irrelevant limbs never trigger errors.
     """
-    norm_err = err_per_feat / val_feat_scale
+    norm_err = (err_per_feat * feat_mask) / val_feat_scale
     scores = {
         "trunk_lean": float(np.max(norm_err[6:8])),
         "joint_comp": float(np.max(np.concatenate([norm_err[0:6], norm_err[8:10]]))),
@@ -412,13 +466,13 @@ def evaluate_autoencoder(
     seed: int = 42,
 ) -> Tuple[dict, np.ndarray, np.ndarray, Dict[str, float]]:
     """
-    Evaluates reconstruction quality, ROC-AUC, leak-free per-exercise calibrated threshold metrics,
+    Evaluates masked reconstruction quality, ROC-AUC, leak-free per-exercise calibrated threshold metrics,
     and Joint Error Localization Accuracy on 100% real Validation & Test sets.
 
     Per-exercise threshold calibration (100% leak-free — uses ONLY held-out Validation reps):
-      Applies realistic cross-session jitter (chair yaw +/-4 deg, natural posture offset, +/-5% limb scale)
-      to the 24 real Validation reps so each exercise's threshold reflects real between-session tolerance
-      (never peeking at the Test set!).
+      Applies realistic cross-session biomechanical jitter (with a uniform physical floor across all
+      6 exercises for chair/camera shift, natural posture drift, and natural limb/tempo variation)
+      so no exercise with tightly clustered single-session validation reps gets an artificially tiny threshold.
     """
     model.eval()
 
@@ -428,41 +482,66 @@ def evaluate_autoencoder(
     X_val_16 = X_val_clean[:, :, :NUM_SPATIAL_FEATURES]
     T_val_3 = X_val_clean[:, 0, NUM_SPATIAL_FEATURES:]
     st_val = aug.RealStats(X_val_16, ex_val, np.ones(len(ex_val), dtype=int))
+    posture_floor = np.array([0.07, 0.09, 0.08, 0.07], dtype=np.float32)
+
     for i in range(len(X_val_clean)):
         e = int(ex_val[i])
         val_shifted_list.append(X_val_clean[i])
         val_shifted_ex.append(e)
-        for _ in range(12):
+        eff_posture = np.maximum(st_val.sigma_posture[e], posture_floor)
+        for _ in range(16):
             xs = aug.time_warp(X_val_16[i].copy(), rng)
-            xs = aug.anthropometry(xs, rng, yaw_deg=4.5)
-            xs = aug.posture_offset(xs, st_val.sigma_posture[e], rng)
+            xs = aug.anthropometry(xs, rng, yaw_deg=7.0)
+            xs = aug.posture_offset(xs, eff_posture, rng)
+            # Uniform cross-session physical tolerance floor (natural +/-4 deg joint softness & camera pitch)
+            xs[:, :6] += rng.normal(0, 0.025, size=6)
+            xs[:, [10, 11, 13, 14]] += rng.normal(0, 0.045, size=4)
             xs = aug.sensor_noise(xs, st_val.noise_std[e], rng)
             xs = aug.clip_feats(xs)
-            ts = T_val_3[i] * rng.uniform(0.86, 1.18, size=3)
+            ts = T_val_3[i] * rng.uniform(0.82, 1.24, size=3)
             t_seq = np.repeat(np.clip(ts, 0.08, 2.0)[None, :], SEQ_LEN, axis=0)
             val_shifted_list.append(np.concatenate([xs.astype(np.float32), t_seq.astype(np.float32)], axis=-1))
             val_shifted_ex.append(e)
-    X_val_shifted = np.array(val_shifted_list, dtype=np.float32)
+
+    X_val_shifted_raw = np.array(val_shifted_list, dtype=np.float32)
     ex_val_shifted = np.array(val_shifted_ex, dtype=np.int64)
     C_val_shifted = np.eye(NUM_EXERCISES, dtype=np.float32)[ex_val_shifted]
 
+    # Apply identical Task-Specific Anatomical Feature Mask at input & loss
+    X_val_m = apply_feature_mask(X_val_clean, ex_val)
+    X_val_sh_m = apply_feature_mask(X_val_shifted_raw, ex_val_shifted)
+    X_test_m = apply_feature_mask(X_test, ex_test)
+
+    M_val = EXERCISE_FEATURE_MASK[ex_val]          # (N_val, 19)
+    M_val_sh = EXERCISE_FEATURE_MASK[ex_val_shifted]
+    M_test = EXERCISE_FEATURE_MASK[ex_test]        # (N_test, 19)
+
     with torch.no_grad():
-        val_rec = model(torch.tensor(X_val_clean), torch.tensor(C_val_clean)).numpy()
-        val_sh_rec = model(torch.tensor(X_val_shifted), torch.tensor(C_val_shifted)).numpy()
+        val_rec = model(torch.tensor(X_val_m), torch.tensor(C_val_clean)).numpy()
+        val_sh_rec = model(torch.tensor(X_val_sh_m), torch.tensor(C_val_shifted)).numpy()
         t0 = time.perf_counter()
-        test_rec = model(torch.tensor(X_test), torch.tensor(C_test)).numpy()
-        ms_per_rep = (time.perf_counter() - t0) * 1000.0 / max(1, len(X_test))
+        test_rec = model(torch.tensor(X_test_m), torch.tensor(C_test)).numpy()
+        ms_per_rep = (time.perf_counter() - t0) * 1000.0 / max(1, len(X_test_m))
 
-    val_err_per_feat = np.mean((X_val_clean - val_rec) ** 2, axis=1)  # (N_val, 19)
-    val_mse_per_sample = np.mean(val_err_per_feat, axis=1)
-    val_mae = float(np.mean(np.abs(X_val_clean - val_rec)))
-    val_feat_scale = np.maximum(np.mean(val_err_per_feat, axis=0), 5e-4)
+    val_err_per_feat = np.mean((X_val_m - val_rec) ** 2, axis=1) * M_val  # (N_val, 19)
+    val_mse_per_sample = val_err_per_feat.sum(axis=1) / np.maximum(M_val.sum(axis=1), 1.0)
+    val_abs_per_feat = np.mean(np.abs(X_val_m - val_rec), axis=1) * M_val
+    val_mae = float(np.mean(val_abs_per_feat.sum(axis=1) / np.maximum(M_val.sum(axis=1), 1.0)))
 
-    val_sh_mse = np.mean((X_val_shifted - val_sh_rec) ** 2, axis=(1, 2))
-    test_err_per_feat = np.mean((X_test - test_rec) ** 2, axis=1)  # (N_test, 19)
-    test_mse = np.mean(test_err_per_feat, axis=1)
+    # Per-feature validation scale computed only across exercises where that feature is active!
+    val_feat_scale = np.full(NUM_FEATURES, 5e-4, dtype=np.float64)
+    for f in range(NUM_FEATURES):
+        active_rows = M_val[:, f] > 0.5
+        if np.any(active_rows):
+            val_feat_scale[f] = max(float(np.mean(val_err_per_feat[active_rows, f])), 5e-4)
 
-    # Leak-free Per-Exercise Calibration strictly from held-out Validation + cross-session jitter
+    val_sh_err_per_feat = np.mean((X_val_sh_m - val_sh_rec) ** 2, axis=1) * M_val_sh
+    val_sh_mse = val_sh_err_per_feat.sum(axis=1) / np.maximum(M_val_sh.sum(axis=1), 1.0)
+
+    test_err_per_feat = np.mean((X_test_m - test_rec) ** 2, axis=1) * M_test  # (N_test, 19)
+    test_mse = test_err_per_feat.sum(axis=1) / np.maximum(M_test.sum(axis=1), 1.0)
+
+    # Leak-free Per-Exercise Calibration strictly from held-out Validation + realistic cross-session jitter
     per_ex_cal = {}
     per_ex_threshold: Dict[str, float] = {}
     for e_i, ex_code in enumerate(EX_IDS):
@@ -470,8 +549,8 @@ def evaluate_autoencoder(
         m_s = ex_val_shifted == e_i
         v_p25 = float(np.percentile(val_mse_per_sample[m_v], 25)) if np.any(m_v) else float(np.percentile(val_mse_per_sample, 25))
         s_p95 = float(np.percentile(val_sh_mse[m_s], 95)) if np.any(m_s) else float(np.percentile(val_sh_mse, 95))
-        # 3.0x cross-session safety margin over shifted Validation p95 (accounts for real new-session chair/camera shift)
-        ex_th = max(v_p25 * 4.0, s_p95 * 3.0)
+        # Uniform 2.2x cross-session margin over realistic shifted Validation p95
+        ex_th = max(v_p25 * 4.0, s_p95 * 2.2)
         per_ex_threshold[ex_code] = ex_th
         per_ex_cal[ex_code] = {
             "val_mse_p25": round(v_p25, 6),
@@ -544,7 +623,9 @@ def evaluate_autoencoder(
             continue
         loc_total += 1
         loc_per_type[et][1] += 1
-        pred_group, g_scores = compute_group_localization(test_err_per_feat[i], val_feat_scale)
+        pred_group, g_scores = compute_group_localization(
+            test_err_per_feat[i], val_feat_scale, M_test[i]
+        )
         for k in ERR_TYPES:
             group_heatmap[et][k].append(g_scores[k])
         if pred_group == et:
@@ -626,25 +707,32 @@ def export_best_model_and_parity(
         layers[k] = np.round(param.detach().cpu().numpy().astype(np.float64), 4).tolist()
 
     # Load rounded weights back into a temp clone so parity cases match the exported JSON exactly!
+    X_test_m = apply_feature_mask(X_test, ex_test)
     with torch.no_grad():
         for k, param in model.state_dict().items():
             param.copy_(torch.tensor(layers[k], dtype=param.dtype))
-        test_rec_rounded = model(torch.tensor(X_test), torch.tensor(C_test)).numpy()
+        test_rec_rounded = model(torch.tensor(X_test_m), torch.tensor(C_test)).numpy()
 
     # Calibrate exponential decay score = 100 * exp(-k * max(0, norm_ratio - 0.35))
     # where norm_ratio = mse / perExerciseThreshold[ex] so ratio = 1.0 maps cleanly to 70%
     k_decay = float(-np.log(0.70) / (1.0 - 0.35))
 
+    feature_mask_map = {
+        ex_code: [int(v) for v in EXERCISE_FEATURE_MASK[e_i].tolist()]
+        for e_i, ex_code in enumerate(EX_IDS)
+    }
+
     model_payload = {
         "modelName": best_name,
         "architecture": arch_map[best_name],
-        "schemaVersion": "2.1",
+        "schemaVersion": "2.2-masked",
         "seqLen": SEQ_LEN,
         "numFeatures": NUM_FEATURES,
         "numSpatialFeatures": NUM_SPATIAL_FEATURES,
         "numTempoFeatures": NUM_TEMPO_FEATURES,
         "numExercises": NUM_EXERCISES,
         "featureNames": FEATURE_NAMES_19,
+        "featureMask": feature_mask_map,
         "calibration": {
             "ratioFloor": 0.35,
             "passRatioThreshold": 1.0,
@@ -669,20 +757,22 @@ def export_best_model_and_parity(
     size_kb = os.path.getsize(model_path) / 1024.0
     print(f"[Export] Saved winning model ({best_name}) -> {model_path} ({size_kb:.1f} KB)")
 
-    # Export 50 real test cases for exact Python <-> TypeScript parity verification (< 1e-4)
+    # Export 50 real test cases (RAW unmasked inputs so TS proves it applies featureMask identically!)
     n_cases = min(50, len(X_test))
     parity_cases = []
     for i in range(n_cases):
-        ex_code = EX_IDS[int(ex_test[i])]
-        err_f = np.mean((X_test[i] - test_rec_rounded[i]) ** 2, axis=0)
-        mse_val = float(np.mean(err_f))
+        ex_i = int(ex_test[i])
+        ex_code = EX_IDS[ex_i]
+        mask_vec = EXERCISE_FEATURE_MASK[ex_i]
+        err_f = np.mean((X_test_m[i] - test_rec_rounded[i]) ** 2, axis=0) * mask_vec
+        mse_val = float(err_f.sum() / max(1.0, float(mask_vec.sum())))
         norm_ratio = mse_val / per_ex_threshold[ex_code]
         score_pct = float(100.0 * np.exp(-k_decay * max(0.0, norm_ratio - 0.35)))
-        pred_group, _ = compute_group_localization(err_f, val_feat_scale)
+        pred_group, _ = compute_group_localization(err_f, val_feat_scale, mask_vec)
         parity_cases.append(
             {
                 "caseIndex": i,
-                "exerciseIndex": int(ex_test[i]),
+                "exerciseIndex": ex_i,
                 "input32x19": np.round(X_test[i], 6).tolist(),
                 "expectedMse": round(mse_val, 7),
                 "expectedNormRatio": round(norm_ratio, 6),
@@ -883,7 +973,7 @@ def main():
     X_val, C_val, ex_val, _, _, _ = samples_to_tensors(val_samples)
     X_test, C_test, ex_test, _, y_test, err_types = samples_to_tensors(test_pool)
 
-    X_tr_aug, C_tr_aug = augment_train_19(X_tr_real, ex_tr, lv_tr, copies=args.copies, seed=args.seed)
+    X_tr_aug, C_tr_aug, ex_tr_aug = augment_train_19(X_tr_real, ex_tr, lv_tr, copies=args.copies, seed=args.seed)
     print(
         f"[Dataset Ready] Train={len(X_tr_aug)} ({len(X_tr_real)} real + {len(X_tr_aug)-len(X_tr_real)} aug x{args.copies}) "
         f"| Val={len(X_val)} (100% real) | Test={len(X_test)} (100% real: {int(np.sum(y_test==0))} ok / {int(np.sum(y_test==1))} wrong)"
@@ -911,9 +1001,9 @@ def main():
             hist = {"train_loss": [], "val_loss": []}
             train_sec = 0.0
         else:
-            print(f"\n=== Training {name} ({args.epochs} epochs, latent=24, input=32x19) ===")
+            print(f"\n=== Training {name} ({args.epochs} epochs, latent=24, masked 32x19) ===")
             t_start = time.perf_counter()
-            hist = train_model(model, X_tr_aug, C_tr_aug, X_val, C_val, epochs=args.epochs)
+            hist = train_model(model, X_tr_aug, C_tr_aug, ex_tr_aug, X_val, C_val, ex_val, epochs=args.epochs)
             train_sec = time.perf_counter() - t_start
         metrics, t_rec, v_scale, ex_th = evaluate_autoencoder(
             model, X_val, C_val, ex_val, X_test, C_test, ex_test, y_test, err_types, seed=args.seed

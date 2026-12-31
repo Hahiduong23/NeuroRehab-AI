@@ -138,7 +138,7 @@ export const EXERCISE_SPECS: Record<ExerciseId, ExerciseSpec> = {
     nameEn: 'Seated Knee Extension',
     category: 'lower',
     guideImage: './guides/le-01.jpg',
-    cameraPlacementVi: 'Đặt laptop thấp ngang ghế, góc nghiêng 60°–90° thấy rõ Hông – Gối – Cổ chân.',
+    cameraPlacementVi: 'Đặt laptop ngang tầm ghế, góc nghiêng nhẹ 30°–45° về phía chân tập (tránh nghiêng gắt 90°) để tách rõ hai chân và hạn chế che khuất.',
     startPostureVi: 'Ngồi chắc trên ghế tựa, đùi đặt trọn trên mặt ghế, gối gập tự nhiên ~90°.',
     correctCueVi: 'Giữ lưng thẳng tựa nhẹ ghế, từ từ đá thẳng cẳng chân lên tầm mục tiêu, giữ 1–2 giây rồi hạ chậm xuống.',
     wrongGuides: {

@@ -91,8 +91,8 @@ export const WEEKLY_ASSESSMENT_TARGET_DEG: Record<ExerciseId, number> = {
 
 export const WEEKLY_ASSESSMENT_MIN_TECH_PCT = 75;
 export const BASE_DAILY_REPS = 5;
-export const MAX_EXERCISES_PER_SESSION = 5;
-export const CORE_SHIFT_EXERCISES: ExerciseId[] = ['UE-01', 'UE-02', 'UE-03', 'LE-01', 'LE-02'];
+export const MAX_EXERCISES_PER_SESSION = 6;
+export const CORE_SHIFT_EXERCISES: ExerciseId[] = ['UE-01', 'UE-02', 'UE-03', 'LE-01', 'LE-02', 'LE-03'];
 
 export function createDefaultProfile(): PatientProfile {
   return {
@@ -532,8 +532,8 @@ export function markExerciseCompletedInRoadmap(
 }
 
 /**
- * Builds an adaptive plan strictly over a FIXED list of 5 exercises (preserving exact order).
- * Never removes a well-performed exercise or swaps in an unexpected 6th exercise between shifts:
+ * Builds an adaptive plan strictly over a FIXED list of all 6 exercises (preserving exact order).
+ * Never removes a well-performed exercise or swaps exercises between shifts:
  * - Good sessions promote Level (1 -> 4) in place
  * - Poor sessions (<60%) attach +3..+5 carry-over reps in place & tag matching supplementary exercise
  */
@@ -607,7 +607,7 @@ export function buildFixedShiftPlan(
   });
 }
 
-/** Creates a structured Ca tập (Training Shift) keeping a stable 5-exercise list */
+/** Creates a structured Ca tập (Training Shift) keeping all 6 clinical exercises in fixed order */
 export function createTrainingShift(params: {
   dateKey: string;
   caNumber: number;
@@ -627,7 +627,7 @@ export function createTrainingShift(params: {
     shiftId: `${dateKey}#ca-${caNumber}`,
     dateKey,
     caNumber,
-    focusLabelVi: `Ca ${caNumber} • Lộ trình 5 bài cố định`,
+    focusLabelVi: `Ca ${caNumber} • Trọn bộ 6 bài cố định`,
     items: buildFixedShiftPlan(profile, states, fixedExerciseIds),
     completedExerciseIds: [],
     createdAtISO: new Date().toISOString(),

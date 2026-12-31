@@ -20,7 +20,7 @@ export interface PerExerciseCalEntry {
 
 export interface AutoencoderModelJson {
   modelName: string;
-  architecture: 'MLPAutoencoder';
+  architecture: 'MLPAutoencoder' | 'Conv1DAutoencoder';
   schemaVersion: string;
   seqLen: number;
   numFeatures: number;
@@ -28,6 +28,7 @@ export interface AutoencoderModelJson {
   numTempoFeatures: number;
   numExercises: number;
   featureNames: string[];
+  featureMask?: Record<ExerciseId, number[]>;
   calibration: {
     ratioFloor: number;
     passRatioThreshold: number;
@@ -44,20 +45,7 @@ export interface AutoencoderModelJson {
     jointLocAcc: number;
     numParams: number;
   };
-  weights: {
-    'encoder.0.weight': number[][];
-    'encoder.0.bias': number[];
-    'encoder.3.weight': number[][];
-    'encoder.3.bias': number[];
-    'encoder.5.weight': number[][];
-    'encoder.5.bias': number[];
-    'decoder.0.weight': number[][];
-    'decoder.0.bias': number[];
-    'decoder.2.weight': number[][];
-    'decoder.2.bias': number[];
-    'decoder.4.weight': number[][];
-    'decoder.4.bias': number[];
-  };
+  weights: Record<string, unknown>;
 }
 
 export interface AutoencoderEvaluation {
@@ -97,6 +85,67 @@ function linearLayer(
     out[o] = applyRelu && sum < 0 ? 0 : sum;
   }
   return out;
+}
+
+/** Exact PyTorch Conv1d on channel-first buffer [channels * length] */
+function conv1dLayer(
+  input: Float64Array,
+  inC: number,
+  inL: number,
+  weight: number[][][],
+  bias: number[],
+  stride: number,
+  padding: number,
+  applyRelu: boolean
+): { data: Float64Array; channels: number; length: number } {
+  const outC = bias.length;
+  const kernelSize = weight[0][0].length;
+  const outL = Math.floor((inL + 2 * padding - kernelSize) / stride) + 1;
+  const out = new Float64Array(outC * outL);
+
+  for (let oc = 0; oc < outC; oc++) {
+    const wOc = weight[oc];
+    const b = bias[oc];
+    const outBase = oc * outL;
+    for (let t = 0; t < outL; t++) {
+      let sum = b;
+      const tStart = t * stride - padding;
+      for (let ic = 0; ic < inC; ic++) {
+        const wIc = wOc[ic];
+        const inBase = ic * inL;
+        for (let k = 0; k < kernelSize; k++) {
+          const idx = tStart + k;
+          if (idx >= 0 && idx < inL) {
+            sum += wIc[k] * input[inBase + idx];
+          }
+        }
+      }
+      out[outBase + t] = applyRelu && sum < 0 ? 0 : sum;
+    }
+  }
+  return { data: out, channels: outC, length: outL };
+}
+
+/** Exact PyTorch nn.Upsample(scale_factor=2, mode="linear", align_corners=False) on channel-first [C * L] */
+function upsampleLinear2x(
+  input: Float64Array,
+  channels: number,
+  inL: number
+): { data: Float64Array; channels: number; length: number } {
+  const outL = inL * 2;
+  const out = new Float64Array(channels * outL);
+  for (let t = 0; t < outL; t++) {
+    const pos = Math.max(0, Math.min(inL - 1, (t + 0.5) / 2 - 0.5));
+    const lo = Math.floor(pos);
+    const hi = Math.min(inL - 1, lo + 1);
+    const alpha = pos - lo;
+    const oneMinus = 1 - alpha;
+    for (let c = 0; c < channels; c++) {
+      const inBase = c * inL;
+      out[c * outL + t] = input[inBase + lo] * oneMinus + input[inBase + hi] * alpha;
+    }
+  }
+  return { data: out, channels, length: outL };
 }
 
 /**
@@ -158,7 +207,8 @@ export class ConditionalAutoencoderEngine {
   }
 
   /**
-   * Executes exact MLP-AE forward pass on a 32 x 19 matrix conditioned on `exerciseIndex` (0..5).
+   * Executes exact conditional Autoencoder forward pass (Conv1DAutoencoder or MLPAutoencoder)
+   * on a 32 x 19 matrix conditioned on `exerciseIndex` (0..5) with anatomical feature masking.
    */
   evaluateMatrix32x19(
     input32x19: number[][],
@@ -166,55 +216,201 @@ export class ConditionalAutoencoderEngine {
     side: ActiveSide = 'right'
   ): AutoencoderEvaluation {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const { seqLen, numFeatures, numExercises, weights, calibration } = this.model;
+    const { architecture, seqLen, numFeatures, numExercises, weights, calibration, featureMask } =
+      this.model;
     const exSpec = EXERCISE_SPECS[exerciseId];
     const exIdx = exSpec.index;
+    const maskVec = featureMask?.[exerciseId];
+    let activeFeatureCount = 0;
+    for (let f = 0; f < numFeatures; f++) {
+      activeFeatureCount += maskVec ? (maskVec[f] > 0 ? 1 : 0) : 1;
+    }
+    if (activeFeatureCount < 1) activeFeatureCount = numFeatures;
 
-    // Flatten 32x19 + 6-bit exercise one-hot -> length 614
-    const flatIn = new Float64Array(seqLen * numFeatures + numExercises);
-    let ptr = 0;
-    for (let t = 0; t < seqLen; t++) {
-      const row = input32x19[t];
-      for (let f = 0; f < numFeatures; f++) {
-        flatIn[ptr++] = row[f];
+    const reconstructed32x19: number[][] = [];
+
+    if (architecture === 'Conv1DAutoencoder') {
+      // Build channel-first input (numFeatures + numExercises) x seqLen = 25 x 32
+      const cIn = numFeatures + numExercises;
+      const xc = new Float64Array(cIn * seqLen);
+      for (let t = 0; t < seqLen; t++) {
+        const row = input32x19[t];
+        for (let f = 0; f < numFeatures; f++) {
+          const m = maskVec ? maskVec[f] : 1;
+          xc[f * seqLen + t] = m > 0 ? row[f] : 0;
+        }
+        xc[(numFeatures + exIdx) * seqLen + t] = 1.0;
+      }
+
+      // Encoder Conv1D: 25x32 -> 32x16 -> 64x8 -> 64x4 -> Linear(256->24)+ReLU
+      const e1 = conv1dLayer(
+        xc,
+        cIn,
+        seqLen,
+        weights['enc_conv.0.weight'] as number[][][],
+        weights['enc_conv.0.bias'] as number[],
+        2,
+        2,
+        true
+      );
+      const e2 = conv1dLayer(
+        e1.data,
+        e1.channels,
+        e1.length,
+        weights['enc_conv.2.weight'] as number[][][],
+        weights['enc_conv.2.bias'] as number[],
+        2,
+        1,
+        true
+      );
+      const e3 = conv1dLayer(
+        e2.data,
+        e2.channels,
+        e2.length,
+        weights['enc_conv.4.weight'] as number[][][],
+        weights['enc_conv.4.bias'] as number[],
+        2,
+        1,
+        true
+      );
+      const z = linearLayer(
+        e3.data,
+        weights['enc_fc.weight'] as number[][],
+        weights['enc_fc.bias'] as number[],
+        true
+      );
+
+      // Concatenate latent z (24) + cond one-hot (6) -> length 30
+      const zCond = new Float64Array(z.length + numExercises);
+      zCond.set(z, 0);
+      zCond[z.length + exIdx] = 1.0;
+
+      // Decoder: Linear(30->256)+ReLU -> (64x4) -> Upsample+Conv1D (64x8 -> 32x16 -> 19x32)
+      const d0 = linearLayer(
+        zCond,
+        weights['dec_fc.weight'] as number[][],
+        weights['dec_fc.bias'] as number[],
+        true
+      );
+      const u1 = upsampleLinear2x(d0, 64, 4);
+      const d1 = conv1dLayer(
+        u1.data,
+        u1.channels,
+        u1.length,
+        weights['dec_conv.1.weight'] as number[][][],
+        weights['dec_conv.1.bias'] as number[],
+        1,
+        1,
+        true
+      );
+      const u2 = upsampleLinear2x(d1.data, d1.channels, d1.length);
+      const d2 = conv1dLayer(
+        u2.data,
+        u2.channels,
+        u2.length,
+        weights['dec_conv.4.weight'] as number[][][],
+        weights['dec_conv.4.bias'] as number[],
+        1,
+        1,
+        true
+      );
+      const u3 = upsampleLinear2x(d2.data, d2.channels, d2.length);
+      const d3 = conv1dLayer(
+        u3.data,
+        u3.channels,
+        u3.length,
+        weights['dec_conv.7.weight'] as number[][][],
+        weights['dec_conv.7.bias'] as number[],
+        1,
+        1,
+        false
+      );
+
+      // Transpose (19 x 32) -> (32 x 19)
+      for (let t = 0; t < seqLen; t++) {
+        const recRow = new Array<number>(numFeatures);
+        for (let f = 0; f < numFeatures; f++) {
+          recRow[f] = d3.data[f * seqLen + t];
+        }
+        reconstructed32x19.push(recRow);
+      }
+    } else {
+      // Legacy MLPAutoencoder forward pass
+      const flatIn = new Float64Array(seqLen * numFeatures + numExercises);
+      let ptr = 0;
+      for (let t = 0; t < seqLen; t++) {
+        const row = input32x19[t];
+        for (let f = 0; f < numFeatures; f++) {
+          const m = maskVec ? maskVec[f] : 1;
+          flatIn[ptr++] = m > 0 ? row[f] : 0;
+        }
+      }
+      flatIn[seqLen * numFeatures + exIdx] = 1.0;
+
+      const h1 = linearLayer(
+        flatIn,
+        weights['encoder.0.weight'] as number[][],
+        weights['encoder.0.bias'] as number[],
+        true
+      );
+      const h2 = linearLayer(
+        h1,
+        weights['encoder.3.weight'] as number[][],
+        weights['encoder.3.bias'] as number[],
+        true
+      );
+      const z = linearLayer(
+        h2,
+        weights['encoder.5.weight'] as number[][],
+        weights['encoder.5.bias'] as number[],
+        true
+      );
+
+      const zCond = new Float64Array(z.length + numExercises);
+      zCond.set(z, 0);
+      zCond[z.length + exIdx] = 1.0;
+
+      const d1 = linearLayer(
+        zCond,
+        weights['decoder.0.weight'] as number[][],
+        weights['decoder.0.bias'] as number[],
+        true
+      );
+      const d2 = linearLayer(
+        d1,
+        weights['decoder.2.weight'] as number[][],
+        weights['decoder.2.bias'] as number[],
+        true
+      );
+      const outFlat = linearLayer(
+        d2,
+        weights['decoder.4.weight'] as number[][],
+        weights['decoder.4.bias'] as number[],
+        false
+      );
+
+      ptr = 0;
+      for (let t = 0; t < seqLen; t++) {
+        const recRow = new Array<number>(numFeatures);
+        for (let f = 0; f < numFeatures; f++) {
+          recRow[f] = outFlat[ptr++];
+        }
+        reconstructed32x19.push(recRow);
       }
     }
-    flatIn[seqLen * numFeatures + exIdx] = 1.0;
 
-    // Encoder: Linear(614->192)+ReLU -> Linear(192->64)+ReLU -> Linear(64->24)+ReLU
-    const h1 = linearLayer(flatIn, weights['encoder.0.weight'], weights['encoder.0.bias'], true);
-    const h2 = linearLayer(h1, weights['encoder.3.weight'], weights['encoder.3.bias'], true);
-    const z = linearLayer(h2, weights['encoder.5.weight'], weights['encoder.5.bias'], true);
-
-    // Concatenate latent z (24) + cond one-hot (6) -> length 30
-    const zCond = new Float64Array(z.length + numExercises);
-    zCond.set(z, 0);
-    zCond[z.length + exIdx] = 1.0;
-
-    // Decoder: Linear(30->64)+ReLU -> Linear(64->192)+ReLU -> Linear(192->608)
-    const d1 = linearLayer(zCond, weights['decoder.0.weight'], weights['decoder.0.bias'], true);
-    const d2 = linearLayer(d1, weights['decoder.2.weight'], weights['decoder.2.bias'], true);
-    const outFlat = linearLayer(
-      d2,
-      weights['decoder.4.weight'],
-      weights['decoder.4.bias'],
-      false
-    );
-
-    // Reshape (32 x 19) and compute per-feature MSE
-    const reconstructed32x19: number[][] = [];
+    // Compute masked per-feature MSE (zeroes out task-irrelevant/occluded limbs)
     const perFeatureMse = new Array<number>(numFeatures).fill(0);
-    ptr = 0;
     for (let t = 0; t < seqLen; t++) {
-      const recRow = new Array<number>(numFeatures);
+      const recRow = reconstructed32x19[t];
       const inRow = input32x19[t];
       for (let f = 0; f < numFeatures; f++) {
-        const rv = outFlat[ptr++];
-        recRow[f] = rv;
-        const diff = inRow[f] - rv;
-        perFeatureMse[f] += diff * diff;
+        const m = maskVec ? maskVec[f] : 1;
+        if (m > 0) {
+          const diff = inRow[f] - recRow[f];
+          perFeatureMse[f] += diff * diff;
+        }
       }
-      reconstructed32x19.push(recRow);
     }
 
     let mseSum = 0;
@@ -222,7 +418,7 @@ export class ConditionalAutoencoderEngine {
       perFeatureMse[f] /= seqLen;
       mseSum += perFeatureMse[f];
     }
-    const mse = mseSum / numFeatures;
+    const mse = mseSum / activeFeatureCount;
 
     // Per-exercise normalized anomaly ratio & calibrated exponential 0..100% score
     const exThreshold = calibration.perExercise[exerciseId]?.threshold ?? 0.006;
@@ -233,9 +429,12 @@ export class ConditionalAutoencoderEngine {
       100
     );
 
-    // Standardized residual per biomechanical error group (identical to Python!)
+    // Standardized residual per biomechanical error group over active masked features (identical to Python!)
     const scale = calibration.valFeatureMseScale;
-    const normErr = perFeatureMse.map((e, f) => e / Math.max(5e-4, scale[f] ?? 5e-4));
+    const normErr = perFeatureMse.map((e, f) => {
+      const m = maskVec ? maskVec[f] : 1;
+      return m > 0 ? e / Math.max(5e-4, scale[f] ?? 5e-4) : 0;
+    });
 
     const trunkScore = Math.max(normErr[6], normErr[7]);
     const jointScore = Math.max(

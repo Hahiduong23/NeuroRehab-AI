@@ -129,7 +129,7 @@ export const RehabCanvas: React.FC<RehabCanvasProps> = ({
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 16px Arial, sans-serif';
       ctx.fillText(
-        'Mô hình MLP-AE tự huấn luyện chạy 100% cục bộ trên trình duyệt (< 1 ms/rep)',
+        'Mô hình 1D-CNN-AE tự huấn luyện chạy 100% cục bộ trên trình duyệt (< 1 ms/rep)',
         W / 2,
         H / 2 + 24
       );

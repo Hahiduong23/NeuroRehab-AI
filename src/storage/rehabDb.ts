@@ -6,6 +6,8 @@
 
 import Dexie, { type Table } from 'dexie';
 import {
+  buildFixedShiftPlan,
+  CORE_SHIFT_EXERCISES,
   createDefaultExerciseStates,
   createDefaultProfile,
   createTrainingShift,
@@ -134,17 +136,15 @@ export async function loadOrCreateTodayShifts(
   );
 
   if (existingToday.length === 0) {
-    // Migrate today's previous dailyPlan items if present so user's current list stays continuous
+    // Migrate today's previous dailyPlan completion status while guaranteeing all 6 core exercises
     const legacyPlan = await rehabDb.dailyPlans.get(todayKey);
     const ca1 = createTrainingShift({
       dateKey: todayKey,
       caNumber: 1,
       profile,
       states,
+      fixedExerciseIds: CORE_SHIFT_EXERCISES,
     });
-    if (legacyPlan && legacyPlan.items.length > 0) {
-      ca1.items = legacyPlan.items;
-    }
     ca1.completedExerciseIds = Array.from(
       new Set([...(legacyPlan?.completedExerciseIds ?? []), ...legacyTodayDone])
     );
@@ -152,21 +152,45 @@ export async function loadOrCreateTodayShifts(
     return [ca1];
   }
 
-  // Ensure Ca 1 includes any synced today sessions
-  const first = existingToday[0];
-  if (first.caNumber === 1) {
-    const merged = Array.from(new Set([...first.completedExerciseIds, ...legacyTodayDone]));
-    if (merged.length !== first.completedExerciseIds.length) {
-      const updated = { ...first, completedExerciseIds: merged };
-      await rehabDb.trainingShifts.put(updated);
-      existingToday[0] = updated;
+  // Upgrade any existing legacy 5-exercise shifts today to include all 6 core exercises (preserves order & checkmarks!)
+  for (let i = 0; i < existingToday.length; i++) {
+    const sh = existingToday[i];
+    const hasAllSix = CORE_SHIFT_EXERCISES.every((id) =>
+      sh.items.some((it) => it.exerciseId === id)
+    );
+    let nextShift = sh;
+    let changed = false;
+
+    if (!hasAllSix) {
+      const existingIds = sh.items.map((it) => it.exerciseId);
+      const missingIds = CORE_SHIFT_EXERCISES.filter((id) => !existingIds.includes(id));
+      const missingItems = buildFixedShiftPlan(profile, states, missingIds);
+      nextShift = {
+        ...nextShift,
+        focusLabelVi: `Ca ${nextShift.caNumber} • Trọn bộ 6 bài cố định`,
+        items: [...nextShift.items, ...missingItems],
+      };
+      changed = true;
+    }
+
+    if (nextShift.caNumber === 1) {
+      const merged = Array.from(new Set([...nextShift.completedExerciseIds, ...legacyTodayDone]));
+      if (merged.length !== nextShift.completedExerciseIds.length) {
+        nextShift = { ...nextShift, completedExerciseIds: merged };
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await rehabDb.trainingShifts.put(nextShift);
+      existingToday[i] = nextShift;
     }
   }
 
   return existingToday;
 }
 
-/** Creates a brand-new Ca (Ca 2, Ca 3, ...) keeping the exact same 5 exercises (updating levels & carry-over reps in place) */
+/** Creates a brand-new Ca (Ca 2, Ca 3, ...) keeping all 6 exercises in stable order (updating levels & carry-over reps in place) */
 export async function createNextShiftForToday(
   profile: PatientProfile,
   states: Record<ExerciseId, ExerciseProgressState>
@@ -178,7 +202,11 @@ export async function createNextShiftForToday(
 
   const prevShift = existingToday[existingToday.length - 1];
   const nextCa = prevShift ? prevShift.caNumber + 1 : 1;
-  const fixedExerciseIds = prevShift?.items.map((it) => it.exerciseId);
+  const prevIds = prevShift?.items.map((it) => it.exerciseId) ?? [];
+  const fixedExerciseIds =
+    prevIds.length >= CORE_SHIFT_EXERCISES.length
+      ? prevIds
+      : [...prevIds, ...CORE_SHIFT_EXERCISES.filter((id) => !prevIds.includes(id))];
 
   const fresh = createTrainingShift({
     dateKey: todayKey,

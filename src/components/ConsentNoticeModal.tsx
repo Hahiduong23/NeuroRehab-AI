@@ -41,7 +41,7 @@ export const ConsentNoticeModal: React.FC<ConsentNoticeModalProps> = ({ open, on
               Bảo Mật Cục Bộ &amp; Đồng Ý Thu Dữ Liệu Khung Xương
             </h1>
             <p className="text-xs text-[#8BB8FF] mt-0.5">
-              NeuroRehab AI — 100% xử lý trên trình duyệt (MediaPipe 33 điểm + MLP-AE)
+              NeuroRehab AI — 100% xử lý trên trình duyệt (MediaPipe 33 điểm + 1D-CNN-AE)
             </p>
           </div>
         </div>

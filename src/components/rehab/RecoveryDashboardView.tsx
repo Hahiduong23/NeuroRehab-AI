@@ -175,15 +175,17 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
   }, [filteredSessions, sessions]);
 
   const chartData = useMemo(() => {
+    const compactTicks = filteredSessions.length > 14;
     return filteredSessions.map((s, idx) => {
       const romShortfalls = Math.max(
         0,
         s.failedReps -
           (s.errorCounts.trunk_lean + s.errorCounts.joint_comp + s.errorCounts.uncontrolled)
       );
+      const compactCode = s.exerciseId.replace('-', '');
       return {
         label: `${s.exerciseId} · ${formatShortDate(s.completedAtISO)}`,
-        shortLabel: `#${idx + 1} ${s.exerciseId}`,
+        shortLabel: compactTicks ? `#${idx + 1} ${compactCode}` : `#${idx + 1} ${s.exerciseId}`,
         lsiPct: s.avgLsiPct,
         techScorePct: s.avgTechScorePct,
         peakAngleDeg: s.avgPeakAngleDeg,
@@ -488,11 +490,19 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
                 <p className="text-[11px] text-[#788092] mb-3">
                   Rê chuột vào từng điểm để xem chi tiết góc đỉnh (°) và sai số MSE.
                 </p>
-                <div className="h-60 w-full">
+                <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{ top: 6, right: 12, left: -16, bottom: 0 }}>
+                    <LineChart data={chartData} margin={{ top: 6, right: 14, left: -16, bottom: 4 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#222631" />
-                      <XAxis dataKey="shortLabel" tick={{ fontSize: 11, fill: '#8A92A3' }} />
+                      <XAxis
+                        dataKey="shortLabel"
+                        interval={0}
+                        angle={-30}
+                        textAnchor="end"
+                        height={52}
+                        tickMargin={6}
+                        tick={{ fontSize: chartData.length > 14 ? 9.5 : 10.5, fill: '#8A92A3' }}
+                      />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#8A92A3' }} unit="%" />
                       <Tooltip
                         content={({ active, payload }) => {
@@ -512,7 +522,7 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
                           );
                         }}
                       />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
                       <Line
                         type="monotone"
                         dataKey="lsiPct"
@@ -542,11 +552,19 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
                 <p className="text-[11px] text-[#788092] mb-3">
                   Thống kê lượt Đạt và phân loại 3 nhóm lỗi kỹ thuật trong từng buổi.
                 </p>
-                <div className="h-60 w-full">
+                <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData} margin={{ top: 6, right: 10, left: -18, bottom: 0 }}>
+                    <BarChart data={chartData} margin={{ top: 6, right: 12, left: -18, bottom: 4 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#222631" />
-                      <XAxis dataKey="shortLabel" tick={{ fontSize: 11, fill: '#8A92A3' }} />
+                      <XAxis
+                        dataKey="shortLabel"
+                        interval={0}
+                        angle={-30}
+                        textAnchor="end"
+                        height={52}
+                        tickMargin={6}
+                        tick={{ fontSize: chartData.length > 14 ? 9.5 : 10.5, fill: '#8A92A3' }}
+                      />
                       <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#8A92A3' }} />
                       <Tooltip
                         contentStyle={{
@@ -558,7 +576,7 @@ export const RecoveryDashboardView: React.FC<RecoveryDashboardViewProps> = ({
                         }}
                         labelFormatter={(_, payload) => payload?.[0]?.payload?.label ?? ''}
                       />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
                       <Bar dataKey="passedReps" stackId="a" name="Đạt" fill="#34D399" />
                       <Bar dataKey="errTrunk" stackId="a" name="Lỗi Lưng" fill="#F59E0B" />
                       <Bar dataKey="errJoint" stackId="a" name="Lỗi Khớp" fill="#FB7185" />

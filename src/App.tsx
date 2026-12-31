@@ -444,7 +444,7 @@ export const App: React.FC = () => {
                     ? 'bg-[#1D283E] border-[#3B5998] text-[#8BB8FF]'
                     : 'bg-[#12141A] border-[#242834] text-[#8B93A4] hover:text-white hover:border-[#394256]'
                 }`}
-                title="Về mô hình MLP-AE & Bảo mật cục bộ"
+                title="Về mô hình 1D-CNN-AE & Bảo mật cục bộ"
               >
                 <Info className="w-4 h-4" />
               </button>
@@ -452,28 +452,28 @@ export const App: React.FC = () => {
               {showModelInfo && (
                 <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-[#14171F] border border-[#2A303E] shadow-2xl p-4 z-50 space-y-3 text-xs">
                   <div className="flex items-center gap-2 font-bold text-white">
-                    <Cpu className="w-4 h-4 text-[#7CA8FA]" />
-                    <span>Mô hình Học sâu MLP-AE (32×19)</span>
+                    <Cpu className="w-4 h-4 text-[#7CA8FA] shrink-0" />
+                    <span className="truncate">Mô hình 1D-CNN-AE (Masked 32×19)</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
                     <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
                       <div className="text-[#788092]">ROC-AUC (Test thật)</div>
-                      <div className="font-mono font-bold text-[#6EE7B7] text-sm mt-0.5">0.9956</div>
+                      <div className="font-mono font-bold text-[#6EE7B7] text-sm mt-0.5">0.9967</div>
                     </div>
                     <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
                       <div className="text-[#788092]">Accuracy / F1</div>
                       <div className="font-mono font-bold text-[#8BB8FF] text-sm mt-0.5">
-                        93.3% / 93.5%
+                        96.7% / 96.6%
                       </div>
                     </div>
                     <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
                       <div className="text-[#788092]">Định vị khớp sai</div>
-                      <div className="font-mono font-bold text-[#FCD34D] text-sm mt-0.5">70.0%</div>
+                      <div className="font-mono font-bold text-[#FCD34D] text-sm mt-0.5">73.3%</div>
                     </div>
                     <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
-                      <div className="text-[#788092]">Tốc độ / Sai lệch PyTorch</div>
+                      <div className="text-[#788092]">Tốc độ / Trọng lượng</div>
                       <div className="font-mono font-bold text-white text-sm mt-0.5">
-                        &lt; 1ms · &lt;10⁻⁵
+                        &lt; 1ms · 442 KB
                       </div>
                     </div>
                   </div>

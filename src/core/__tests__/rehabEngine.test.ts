@@ -140,7 +140,7 @@ describe('Adaptive 4-Level Rehab Progression & Remedial Plan Engine', () => {
     expect(res.nextState.pendingCarryOverReps).toBe(0);
   });
 
-  it('locks a 5-exercise daily roadmap, ticks completed exercises, and carries remedial retries to Day 2', () => {
+  it('locks a 6-exercise daily roadmap, ticks completed exercises, and carries remedial retries to Day 2', () => {
     const profile = createDefaultProfile();
     const states = createDefaultExerciseStates();
 
@@ -191,7 +191,7 @@ describe('Adaptive 4-Level Rehab Progression & Remedial Plan Engine', () => {
     expect(day2.items[1].reason).toBe('supplementary');
   });
 
-  it('creates Ca 1 and Ca 2 shifts keeping the exact same 5 exercises even after completing one well', () => {
+  it('creates Ca 1 and Ca 2 shifts keeping all 6 exercises (UE-01..LE-03) even after completing one well', () => {
     const profile = createDefaultProfile();
     const states = createDefaultExerciseStates();
 
@@ -204,6 +204,7 @@ describe('Adaptive 4-Level Rehab Progression & Remedial Plan Engine', () => {
     expect(ca1.shiftId).toBe('2026-12-30#ca-1');
     expect(ca1.caNumber).toBe(1);
     expect(ca1.items.length).toBe(MAX_EXERCISES_PER_SESSION);
+    expect(ca1.items.map((i) => i.exerciseId)).toEqual(['UE-01', 'UE-02', 'UE-03', 'LE-01', 'LE-02', 'LE-03']);
     const ca1Ids = ca1.items.map((i) => i.exerciseId);
 
     const ca1Done = markExerciseCompletedInShift(ca1, ca1Ids[0]);

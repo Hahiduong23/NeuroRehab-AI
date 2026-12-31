@@ -746,9 +746,9 @@ export const RehabTrainerStudio: React.FC<RehabTrainerStudioProps> = ({
           </div>
         </div>
 
-        {/* Equal-Width 5-Column Step Cards (smooth horizontal scroll on compact screens) */}
+        {/* Equal-Width 6-Column Step Cards (3 Upper + 3 Lower, smooth horizontal scroll on compact screens) */}
         <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
-          <div className="grid grid-cols-5 gap-2.5 min-w-[620px]">
+          <div className="grid grid-cols-6 gap-2 min-w-[740px]">
             {activeShift.items.map((item, idx) => {
               const done = activeShift.completedExerciseIds.includes(item.exerciseId);
               const selected = !isWeeklyAssessment && exerciseId === item.exerciseId;

@@ -1,5 +1,5 @@
-/* NeuroRehab AI Service Worker v12 — Unified Precision Obsidian Controls & 5-Column Ca Tập Step Bar */
-const CACHE_NAME = 'neurorehab-ai-v12';
+/* NeuroRehab AI Service Worker v13 — 6-Exercise Ca Tập, Anatomical-Masked 1D-CNN-AE & Full X-Axis Labels */
+const CACHE_NAME = 'neurorehab-ai-v13';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

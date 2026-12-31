@@ -21,7 +21,7 @@ interface ParityCase {
   expectedFirstFrame: number[];
 }
 
-describe('Python <-> TypeScript MLP-AE Numerical Parity (50 Real Test Cases)', () => {
+describe('Python <-> TypeScript Autoencoder Numerical Parity & Occlusion Invariance', () => {
   it('matches PyTorch reconstruction, MSE, calibrated score, and error group within < 1e-4 across all 50 real test reps', () => {
     const modelJson = modelJsonRaw as unknown as AutoencoderModelJson;
     const parityJson = parityJsonRaw as unknown as {
@@ -29,7 +29,7 @@ describe('Python <-> TypeScript MLP-AE Numerical Parity (50 Real Test Cases)', (
       cases: ParityCase[];
     };
 
-    expect(parityJson.architecture).toBe('MLPAutoencoder');
+    expect(parityJson.architecture).toBe(modelJson.architecture);
     expect(parityJson.cases.length).toBeGreaterThanOrEqual(50);
 
     const engine = new ConditionalAutoencoderEngine(modelJson);
@@ -60,5 +60,49 @@ describe('Python <-> TypeScript MLP-AE Numerical Parity (50 Real Test Cases)', (
     expect(maxMseDiff).toBeLessThan(1e-5);
     expect(maxFrameDiff).toBeLessThan(1e-4);
     expect(maxScoreDiff).toBeLessThan(0.1);
+  });
+
+  it('is 100% invariant to occluded contralateral knee in LE-01 and out-of-frame legs in UE-02', () => {
+    const modelJson = modelJsonRaw as unknown as AutoencoderModelJson;
+    const parityJson = parityJsonRaw as unknown as { cases: ParityCase[] };
+    const engine = new ConditionalAutoencoderEngine(modelJson);
+
+    // LE-01 (index 3): scramble other_knee_ang (5), resting arms (0,1,4,8), and yaw-sensitive XZ (10,12,13,15)
+    const le01Case = parityJson.cases.find((c) => c.exerciseIndex === 3)!;
+    const le01Clean = engine.evaluateMatrix32x19(le01Case.input32x19, 'LE-01', 'right');
+    const le01Occluded = le01Case.input32x19.map((row) => {
+      const copy = [...row];
+      copy[0] = 0.99;
+      copy[1] = 0.1;
+      copy[4] = 0.2;
+      copy[5] = 0.95; // severe self-occlusion jump on resting leg
+      copy[8] = 0.9;
+      copy[10] = -1.5;
+      copy[12] = 1.5;
+      copy[13] = 1.8;
+      copy[15] = -1.8;
+      return copy;
+    });
+    const le01Res = engine.evaluateMatrix32x19(le01Occluded, 'LE-01', 'right');
+    expect(le01Res.mse).toBe(le01Clean.mse);
+    expect(le01Res.techScorePct).toBe(le01Clean.techScorePct);
+
+    // UE-02 (index 1): scramble out-of-frame legs (2,3,5,9), other_elbow (4), and monocular Z (12,15)
+    const ue02Case = parityJson.cases.find((c) => c.exerciseIndex === 1)!;
+    const ue02Clean = engine.evaluateMatrix32x19(ue02Case.input32x19, 'UE-02', 'right');
+    const ue02Noisy = ue02Case.input32x19.map((row) => {
+      const copy = [...row];
+      copy[2] = 0.9;
+      copy[3] = 0.95;
+      copy[4] = 0.2;
+      copy[5] = 0.92;
+      copy[9] = 1.2;
+      copy[12] = 1.1;
+      copy[15] = -1.4;
+      return copy;
+    });
+    const ue02Res = engine.evaluateMatrix32x19(ue02Noisy, 'UE-02', 'right');
+    expect(ue02Res.mse).toBe(ue02Clean.mse);
+    expect(ue02Res.techScorePct).toBe(ue02Clean.techScorePct);
   });
 });
