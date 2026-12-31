@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   ArrowLeft,
-  ChevronRight,
   Cpu,
   Database,
   Info,
@@ -10,7 +9,6 @@ import {
   MoreHorizontal,
   ShieldCheck,
   TrendingUp,
-  UserCheck,
 } from 'lucide-react';
 import { ConsentNoticeModal } from './components/ConsentNoticeModal';
 import { DataCollectorStudio } from './components/DataCollectorStudio';
@@ -97,7 +95,8 @@ export const App: React.FC = () => {
 
   const collectorSectionRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
-  const infoPopoverRef = useRef<HTMLDivElement | null>(null);
+  const desktopInfoRef = useRef<HTMLDivElement | null>(null);
+  const mobileInfoRef = useRef<HTMLDivElement | null>(null);
 
   const loadClinicalData = useCallback(async () => {
     const [prof, states, sessions] = await Promise.all([
@@ -139,13 +138,16 @@ export const App: React.FC = () => {
     document.title = TAB_TITLES[activeTab];
   }, [activeTab]);
 
-  // Dismiss header popovers on outside click / Escape
+  // Dismiss popovers on outside click / Escape
   useEffect(() => {
     const handlePointerDown = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (moreMenuRef.current && !moreMenuRef.current.contains(target)) {
         setShowMoreMenu(false);
       }
-      if (infoPopoverRef.current && !infoPopoverRef.current.contains(e.target as Node)) {
+      const inDesktopInfo = desktopInfoRef.current?.contains(target) ?? false;
+      const inMobileInfo = mobileInfoRef.current?.contains(target) ?? false;
+      if (!inDesktopInfo && !inMobileInfo) {
         setShowModelInfo(false);
       }
     };
@@ -227,13 +229,6 @@ export const App: React.FC = () => {
   const consentDialogOpen =
     showPrivacyModal || (activeTab === 'research' && !consentAccepted);
 
-  const SECTION_LABEL: Record<MainTabId, string> = {
-    rehab: 'Tập luyện',
-    dashboard: 'Tiến độ',
-    profile: 'Hồ sơ',
-    research: 'Thu dữ liệu huấn luyện',
-  };
-
   const railPrimaryItems: {
     id: MainTabId;
     label: string;
@@ -247,30 +242,84 @@ export const App: React.FC = () => {
       icon: <TrendingUp className="w-[18px] h-[18px]" />,
       badge: rehabSessions.length || undefined,
     },
-    { id: 'profile', label: 'Hồ sơ', icon: <UserCheck className="w-[18px] h-[18px]" /> },
   ];
+
+  const renderModelInfoCard = () => (
+    <div className="w-80 rounded-2xl obs-popover-menu p-4 space-y-3 text-xs">
+      <div className="flex items-center gap-2 font-bold text-white">
+        <Cpu className="w-4 h-4 text-[#7CA8FA] shrink-0" />
+        <span className="truncate">Mô hình 1D-CNN-AE (Masked 32×19)</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-[11px]">
+        <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
+          <div className="text-[#788092]">ROC-AUC (Test thật)</div>
+          <div className="font-mono font-bold text-[#6EE7B7] text-sm mt-0.5">0.9967</div>
+        </div>
+        <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
+          <div className="text-[#788092]">Accuracy / F1</div>
+          <div className="font-mono font-bold text-[#8BB8FF] text-sm mt-0.5">
+            96.7% / 96.6%
+          </div>
+        </div>
+        <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
+          <div className="text-[#788092]">Định vị khớp sai</div>
+          <div className="font-mono font-bold text-[#FCD34D] text-sm mt-0.5">73.3%</div>
+        </div>
+        <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
+          <div className="text-[#788092]">Tốc độ / Trọng lượng</div>
+          <div className="font-mono font-bold text-white text-sm mt-0.5">
+            &lt; 1ms · 442 KB
+          </div>
+        </div>
+      </div>
+      <div className="p-2.5 rounded-xl bg-[#10251C] border border-[#22513C] text-[#A7F3D0] text-[11px] flex items-start gap-2">
+        <Lock className="w-3.5 h-3.5 text-[#6EE7B7] shrink-0 mt-0.5" />
+        <span>
+          100% xử lý trực tiếp trên máy bằng MediaPipe 33 điểm. Không lưu hay gửi video lên mạng.
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          setShowModelInfo(false);
+          setShowPrivacyModal(true);
+        }}
+        className="w-full py-1.5 rounded-lg bg-[#1A1E28] hover:bg-[#232938] text-[#B8C0D0] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+      >
+        <ShieldCheck className="w-3.5 h-3.5 text-[#6EE7B7]" />
+        Xem thông báo bảo mật chi tiết
+      </button>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-[#090A0D] text-[#EEF1F6] flex flex-col">
       <ConsentNoticeModal open={consentDialogOpen} onAccept={handleAcceptConsent} />
 
       <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 flex items-start gap-3 sm:gap-4">
-        {/* FAR-LEFT STICKY VERTICAL PILL ICON RAIL (Always centered in viewport on scroll!) */}
+        {/* FAR-LEFT STICKY VERTICAL PILL RAIL (Houses Logo, Navigation, AI Info & Unified Profile Avatar) */}
         <aside
           aria-label="Thanh điều hướng chính"
-          className="hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] self-start flex-col items-center justify-between py-4 w-[56px] shrink-0 no-print"
+          className="hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] self-start flex-col items-center justify-between py-4 w-[56px] shrink-0 z-40 no-print"
         >
-          {/* Brand Logo */}
+          {/* Top: Custom Brand Logo */}
           <button
             type="button"
             onClick={() => setActiveTab('rehab')}
-            title="NeuroRehab AI"
-            className="w-11 h-11 rounded-2xl obs-rail-dock flex items-center justify-center hover:border-[#394256] transition-colors cursor-pointer"
+            aria-label="NeuroRehab AI — Về trang Tập luyện"
+            className="group relative w-11 h-11 rounded-2xl obs-rail-dock overflow-hidden p-0.5 hover:border-[#4A68A8] transition-colors cursor-pointer"
           >
-            <img src="./icon.svg" alt="NeuroRehab AI" className="w-7 h-7 rounded-lg" />
+            <img
+              src="./logo.png"
+              alt="NeuroRehab AI"
+              className="w-full h-full rounded-[13px] object-cover"
+            />
+            <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-14 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-lg obs-popover-menu text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap z-50">
+              NeuroRehab AI
+            </span>
           </button>
 
-          {/* Center Floating Pill Dock */}
+          {/* Center Floating Pill Dock (Vertically Centered on Scroll) */}
           <nav
             aria-label="Phân hệ ứng dụng"
             className="obs-rail-dock rounded-full py-3 px-1.5 flex flex-col items-center gap-2.5"
@@ -297,7 +346,7 @@ export const App: React.FC = () => {
                       {item.badge > 99 ? '99+' : item.badge}
                     </span>
                   )}
-                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg bg-[#14171F] border border-[#2A303E] text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap shadow-xl z-50">
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg obs-popover-menu text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap z-50">
                     {item.label}
                   </span>
                 </button>
@@ -320,58 +369,99 @@ export const App: React.FC = () => {
               }`}
             >
               <Database className="w-[17px] h-[17px]" />
-              <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg bg-[#14171F] border border-[#2A303E] text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap shadow-xl z-50">
+              <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg obs-popover-menu text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap z-50">
                 Thu dữ liệu ({samples.length})
               </span>
             </button>
           </nav>
 
-          {/* Bottom Privacy Shield Dock */}
-          <div className="obs-rail-dock rounded-full py-2 px-1.5 flex flex-col items-center">
+          {/* Bottom Dock: AI Model Info & Privacy + Single Unified Patient Profile Avatar */}
+          <div className="obs-rail-dock rounded-full py-2 px-1.5 flex flex-col items-center gap-2">
+            {/* ⓘ AI Model & Local Privacy Info */}
+            <div ref={desktopInfoRef} className="relative">
+              <button
+                type="button"
+                aria-label="Thông tin mô hình AI & Bảo mật"
+                aria-expanded={showModelInfo}
+                onClick={() => setShowModelInfo((v) => !v)}
+                className={`group relative w-9 h-9 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
+                  showModelInfo
+                    ? 'bg-[#1D283E] border-[#3B5998] text-[#8BB8FF]'
+                    : 'border-transparent text-[#7C8496] hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                <Info className="w-[17px] h-[17px]" />
+                {!showModelInfo && (
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-12 px-2.5 py-1 rounded-lg obs-popover-menu text-[11px] font-bold text-[#EEF1F6] whitespace-nowrap z-50">
+                    Mô hình AI &amp; Bảo mật
+                  </span>
+                )}
+              </button>
+
+              {showModelInfo && (
+                <div className="absolute left-13 bottom-0 z-50">
+                  {renderModelInfoCard()}
+                </div>
+              )}
+            </div>
+
+            <span className="w-6 h-px bg-[#242834]" aria-hidden="true" />
+
+            {/* Single Unified Patient Profile Avatar (replaces both Hồ sơ tab icon & top-bar name pill) */}
             <button
               type="button"
-              onClick={() => setShowPrivacyModal(true)}
-              title="Quyền riêng tư & Bảo mật"
-              aria-label="Xem thông báo bảo mật"
-              className="group relative w-9 h-9 rounded-full flex items-center justify-center text-[#7C8496] hover:text-[#6EE7B7] hover:bg-white/[0.05] cursor-pointer"
+              onClick={() => setActiveTab('profile')}
+              aria-label={`Hồ sơ bệnh nhân: ${profile.patientName} (${profile.patientCode})`}
+              aria-current={activeTab === 'profile' ? 'page' : undefined}
+              className={`group relative w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-extrabold transition-all cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'bg-gradient-to-br from-[#345494] to-[#1D2C4A] text-white border border-[#7CA8FA] shadow-[0_0_16px_rgba(124,168,250,0.38)]'
+                  : 'bg-gradient-to-br from-[#23355B] to-[#161E30] text-[#B8D4FF] border border-[#3B558A]/60 hover:border-[#6D9DF6] hover:text-white'
+              }`}
             >
-              <ShieldCheck className="w-[17px] h-[17px]" />
-              <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-12 px-2.5 py-1 rounded-lg bg-[#14171F] border border-[#2A303E] text-[11px] font-bold text-[#6EE7B7] whitespace-nowrap shadow-xl z-50">
-                Quyền riêng tư
+              <span>{initials}</span>
+              <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 bottom-0 px-3 py-2 rounded-xl obs-popover-menu text-left whitespace-nowrap z-50">
+                <span className="block text-xs font-bold text-[#F5F7FB]">
+                  {profile.patientName}
+                </span>
+                <span className="block text-[10px] text-[#8B93A4] mt-0.5">
+                  Hồ sơ · Ca {activeShift.caNumber} · {profile.patientCode}
+                </span>
               </span>
             </button>
           </div>
         </aside>
 
-        {/* RIGHT WORKSPACE: CLEAN TOP HEADER + OBSIDIAN MAIN FRAME */}
+        {/* RIGHT WORKSPACE: COMPACT MOBILE-ONLY HEADER + FULL-HEIGHT OBSIDIAN MAIN FRAME */}
         <div className="flex-1 min-w-0 py-3 sm:py-4 flex flex-col gap-3">
-          <header className="flex flex-wrap items-center justify-between gap-3 px-1 no-print">
-            {/* Left: Clean Breadcrumb */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveTab('rehab')}
-                className="flex items-center gap-2 cursor-pointer lg:hidden"
-              >
-                <img src="./icon.svg" alt="" className="w-7 h-7 rounded-lg" />
-              </button>
-              <div className="flex items-center gap-1.5 text-sm">
-                <span className="text-[#7C8496] font-semibold hidden sm:inline">NeuroRehab AI</span>
-                <ChevronRight className="w-3.5 h-3.5 text-[#4E5566] hidden sm:inline" />
-                <span className="font-bold text-[#F5F7FB]">{SECTION_LABEL[activeTab]}</span>
-              </div>
-            </div>
+          {/* Mobile & Tablet Compact Header (Hidden on Desktop since Left Rail holds everything!) */}
+          <header className="flex lg:hidden flex-wrap items-center justify-between gap-2 px-0.5 no-print">
+            {/* Left: Custom Logo */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('rehab')}
+              aria-label="NeuroRehab AI"
+              className="flex items-center gap-2 cursor-pointer"
+            >
+              <img
+                src="./logo.png"
+                alt="NeuroRehab AI"
+                className="w-8 h-8 rounded-xl border border-[#283144] object-cover"
+              />
+              <span className="font-bold text-sm text-[#F5F7FB] hidden sm:inline">
+                NeuroRehab AI
+              </span>
+            </button>
 
-            {/* Mobile-only Compact Horizontal Tabs (hidden on desktop since left rail handles nav) */}
+            {/* Center: Compact Workspace Tabs */}
             <nav
               aria-label="Điều hướng di động"
-              className="flex lg:hidden items-center gap-1 p-1 rounded-2xl bg-[#111318] border border-[#222631]"
+              className="flex items-center gap-1 p-1 rounded-2xl bg-[#111318] border border-[#222631]"
             >
               {(
                 [
                   ['rehab', 'Tập luyện', Activity],
                   ['dashboard', 'Tiến độ', TrendingUp],
-                  ['profile', 'Hồ sơ', UserCheck],
                 ] as const
               ).map(([id, labelVi, Icon]) => {
                 const active = activeTab === id;
@@ -409,7 +499,7 @@ export const App: React.FC = () => {
                 </button>
 
                 {showMoreMenu && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-[#14171F] border border-[#2A303E] shadow-2xl p-1.5 z-50">
+                  <div className="absolute right-0 mt-2 w-56 rounded-2xl obs-popover-menu p-1.5 z-50">
                     <button
                       type="button"
                       onClick={() => {
@@ -431,94 +521,46 @@ export const App: React.FC = () => {
               </div>
             </nav>
 
-            {/* Right: Single ⓘ Model Info Popover + Profile Pill */}
-            <div className="flex items-center gap-2">
-            <div ref={infoPopoverRef} className="relative">
+            {/* Right: ⓘ AI Info + Single Patient Profile Avatar */}
+            <div className="flex items-center gap-1.5">
+              <div ref={mobileInfoRef} className="relative">
+                <button
+                  type="button"
+                  aria-label="Thông tin mô hình AI & Bảo mật"
+                  aria-expanded={showModelInfo}
+                  onClick={() => setShowModelInfo((v) => !v)}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
+                    showModelInfo
+                      ? 'bg-[#1D283E] border-[#3B5998] text-[#8BB8FF]'
+                      : 'bg-[#12141A] border-[#242834] text-[#8B93A4] hover:text-white'
+                  }`}
+                >
+                  <Info className="w-4 h-4" />
+                </button>
+
+                {showModelInfo && (
+                  <div className="absolute right-0 mt-2 z-50">
+                    {renderModelInfoCard()}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
-                aria-label="Thông tin mô hình AI & Bảo mật"
-                aria-expanded={showModelInfo}
-                onClick={() => setShowModelInfo((v) => !v)}
-                className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
-                  showModelInfo
-                    ? 'bg-[#1D283E] border-[#3B5998] text-[#8BB8FF]'
-                    : 'bg-[#12141A] border-[#242834] text-[#8B93A4] hover:text-white hover:border-[#394256]'
+                onClick={() => setActiveTab('profile')}
+                aria-label={`Hồ sơ bệnh nhân: ${profile.patientName}`}
+                aria-current={activeTab === 'profile' ? 'page' : undefined}
+                className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-extrabold transition-all cursor-pointer ${
+                  activeTab === 'profile'
+                    ? 'bg-gradient-to-br from-[#345494] to-[#1D2C4A] text-white border border-[#7CA8FA]'
+                    : 'bg-gradient-to-br from-[#23355B] to-[#161E30] text-[#B8D4FF] border border-[#3B558A]/60'
                 }`}
-                title="Về mô hình 1D-CNN-AE & Bảo mật cục bộ"
+                title={`${profile.patientName} · Hồ sơ`}
               >
-                <Info className="w-4 h-4" />
-              </button>
-
-              {showModelInfo && (
-                <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-[#14171F] border border-[#2A303E] shadow-2xl p-4 z-50 space-y-3 text-xs">
-                  <div className="flex items-center gap-2 font-bold text-white">
-                    <Cpu className="w-4 h-4 text-[#7CA8FA] shrink-0" />
-                    <span className="truncate">Mô hình 1D-CNN-AE (Masked 32×19)</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
-                      <div className="text-[#788092]">ROC-AUC (Test thật)</div>
-                      <div className="font-mono font-bold text-[#6EE7B7] text-sm mt-0.5">0.9967</div>
-                    </div>
-                    <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
-                      <div className="text-[#788092]">Accuracy / F1</div>
-                      <div className="font-mono font-bold text-[#8BB8FF] text-sm mt-0.5">
-                        96.7% / 96.6%
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
-                      <div className="text-[#788092]">Định vị khớp sai</div>
-                      <div className="font-mono font-bold text-[#FCD34D] text-sm mt-0.5">73.3%</div>
-                    </div>
-                    <div className="p-2 rounded-xl bg-[#101218] border border-[#20242E]">
-                      <div className="text-[#788092]">Tốc độ / Trọng lượng</div>
-                      <div className="font-mono font-bold text-white text-sm mt-0.5">
-                        &lt; 1ms · 442 KB
-                      </div>
-                    </div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-[#10251C] border border-[#22513C] text-[#A7F3D0] text-[11px] flex items-start gap-2">
-                    <Lock className="w-3.5 h-3.5 text-[#6EE7B7] shrink-0 mt-0.5" />
-                    <span>
-                      100% xử lý trực tiếp trên máy bằng MediaPipe 33 điểm. Không lưu hay gửi video
-                      lên mạng.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowModelInfo(false);
-                      setShowPrivacyModal(true);
-                    }}
-                    className="w-full py-1.5 rounded-lg bg-[#1A1E28] hover:bg-[#232938] text-[#B8C0D0] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#6EE7B7]" />
-                    Xem thông báo bảo mật chi tiết
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              className="flex items-center gap-2 pl-1 pr-3 py-1 rounded-full bg-[#13151B] border border-[#242834] hover:border-[#394256] transition-colors cursor-pointer"
-              title="Mở Hồ sơ & Mốc bên lành"
-            >
-              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#2B4374] to-[#1A2438] border border-[#476DB3]/50 flex items-center justify-center text-[11px] font-extrabold text-[#B8D4FF]">
                 {initials}
-              </div>
-              <div className="text-left leading-tight hidden sm:block">
-                <div className="text-[11px] font-bold text-[#F1F4F9] max-w-[115px] truncate">
-                  {profile.patientName}
-                </div>
-                <div className="text-[10px] text-[#7E8799]">
-                  Ca {activeShift.caNumber} · {profile.patientCode}
-                </div>
-              </div>
-            </button>
-          </div>
-        </header>
+              </button>
+            </div>
+          </header>
 
         {/* MAIN OBSIDIAN WORKSPACE FRAME */}
         <main

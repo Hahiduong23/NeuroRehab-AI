@@ -4,14 +4,14 @@
   "description": "Hệ thống Web AI hỗ trợ tập luyện và lượng hóa mức độ phục hồi vận động sau đột quỵ chuẩn y khoa Fugl-Meyer & 5xSTS.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#0f172a",
+  "background_color": "#090a0d",
+  "theme_color": "#090a0d",
   "lang": "vi",
   "icons": [
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "./logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
